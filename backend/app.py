@@ -260,7 +260,8 @@ def reinicio_fenix():
     except Exception as e:
         return f"<h1>Error Crítico Fénix: {str(e)}</h1>"
 
-sdk = mercadopago.SDK(os.environ.get('MERCADOPAGO_ACCESS_TOKEN', ''))
+_mp_token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').replace('﻿', '').strip()
+sdk = mercadopago.SDK(_mp_token)
 
 def get_user_points(user):
     return {
