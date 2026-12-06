@@ -104,6 +104,11 @@
 
             /* ─── Transitions ─── */
             --ease-out:         cubic-bezier(0.4, 0, 0.2, 1);
+
+            /* ─── Barras fijas (sticky) ─── */
+            --rsc-header-h:     62px;   /* alto del encabezado */
+            --rsc-filter-h:     120px;  /* alto de la barra de filtros con un renglón de alcaldías;
+                                           syncStickyOffsets() lo sustituye por la medida real */
         }
 
         /* ─── Reset & base ─────────────────────────────── */
@@ -145,7 +150,7 @@
             position: sticky;
             top: 0;
             z-index: 1000;
-            height: 62px;
+            height: var(--rsc-header-h);
             display: flex;
             align-items: center;
             padding: 0 14px;
@@ -311,8 +316,8 @@
         }
         .menu-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
 
-        .menu-user-name { margin-top: 11px; font-size: 1.05rem; font-weight: 700; color: var(--text-main); }
-        .menu-user-sub  { font-size: 0.76rem; color: rgba(130,177,255,0.55); margin-top: 3px; }
+        .menu-user-name { margin-top: 11px; font-size: 1.05rem; font-weight: 700; color: var(--text-main); overflow-wrap: anywhere; }
+        .menu-user-sub  { font-size: 0.76rem; color: rgba(130,177,255,0.55); margin-top: 3px; overflow-wrap: anywhere; }
 
         .menu-section-label {
             padding: 14px 22px 5px;
@@ -359,6 +364,15 @@
         .menu-item.active .menu-item-icon {
             background: rgba(65,105,225,0.2);
             border-color: rgba(65,105,225,0.4);
+        }
+        /* Entrada del menú que es un <button> (Cerrar sesión): mismo aspecto que las demás */
+        .menu-item-btn {
+            width: 100%;
+            background: none;
+            border: none;
+            border-left: 3px solid transparent;
+            font-family: inherit;
+            text-align: left;
         }
 
         .menu-divider {
@@ -502,7 +516,7 @@
         ═══════════════════════════════════════════════════════════════ */
         .filter-section {
             position: sticky;
-            top: 62px;
+            top: var(--rsc-header-h);
             z-index: 900;
             background: rgba(6,6,20,0.94);
             backdrop-filter: blur(24px) saturate(170%);
@@ -535,7 +549,7 @@
             font-weight: 700;
         }
 
-        /* Scrollable zone chips */
+        /* Zone chips — móvil: una fila con scroll horizontal; escritorio: todas a la vista */
         .zone-scroll {
             display: flex;
             gap: 7px;
@@ -544,8 +558,25 @@
             scrollbar-width: none;
         }
         .zone-scroll::-webkit-scrollbar { display: none; }
+        /* Margen al final de la fila: el último chip (Xochimilco) no queda pegado ni recortado
+           contra el borde derecho al terminar el scroll */
+        .zone-scroll::after {
+            content: '';
+            flex: 0 0 9px;
+        }
+        @media (min-width: 961px) {
+            /* Escritorio: las 16 alcaldías completas, en los renglones que hagan falta */
+            .zone-scroll {
+                flex-wrap: wrap;
+                overflow: visible;
+                padding-bottom: 0;
+            }
+            .zone-scroll::after { content: none; }
+            :root { --rsc-filter-h: 155px; }   /* barra de filtros con dos renglones de alcaldías */
+        }
 
         .zone-chip {
+            flex: 0 0 auto;   /* nunca se encoge: el nombre de la alcaldía siempre se lee completo */
             display: inline-flex;
             align-items: center;
             gap: 5px;
@@ -679,12 +710,21 @@
         ═══════════════════════════════════════════════════════════════ */
         .creator-panel {
             position: sticky;
-            top: 136px; /* header(62) + filter(~74) */
+            /* Justo debajo del encabezado y de la barra de filtros (alto real: uno a tres renglones) */
+            top: calc(var(--rsc-header-h) + var(--rsc-filter-h) + 16px);
+            /* Nunca más alto que el espacio visible: el formulario se desplaza dentro del panel y el
+               botón Publicar siempre queda al alcance, también en pantallas de laptop */
+            max-height: calc(100vh - var(--rsc-header-h) - var(--rsc-filter-h) - 32px);
+            overflow-x: hidden;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(65,105,225,0.3) transparent;
+            /* scrollToCreator(): el panel queda alineado bajo las barras fijas, no detrás de ellas */
+            scroll-margin-top: calc(var(--rsc-header-h) + var(--rsc-filter-h) + 16px);
             background: var(--rsc-card);
             border-radius: 26px;
             border: 1px solid var(--rsc-border-mid);
             box-shadow: var(--rsc-nm-elevated);
-            overflow: hidden;
         }
 
         /* Animated rainbow top accent */
@@ -735,6 +775,52 @@
             display: flex;
             flex-direction: column;
             gap: 16px;
+        }
+
+        /* ─── Sesión conectada (cuenta de Google) ─── */
+        .session-strip {
+            display: none;
+            align-items: center;
+            gap: 11px;
+            padding: 9px 12px;
+            background: rgba(65,105,225,0.06);
+            border: 1px solid rgba(65,105,225,0.14);
+            border-radius: 14px;
+        }
+        .session-strip.visible { display: flex; }
+        .session-avatar {
+            width: 34px; height: 34px;
+            border-radius: 50%;
+            border: 1px solid var(--rsc-border-mid);
+            background: var(--rsc-surface);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1rem;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .session-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .session-text { flex: 1; min-width: 0; line-height: 1.35; }
+        .session-name,
+        .session-email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .session-name  { font-size: 0.82rem; font-weight: 700; color: var(--text-main); }
+        .session-email { font-size: 0.72rem; color: rgba(130,177,255,0.5); }
+        .session-signout {
+            flex-shrink: 0;
+            background: none;
+            border: 1px solid rgba(65,105,225,0.2);
+            border-radius: 9px;
+            color: rgba(130,177,255,0.6);
+            font-family: inherit;
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 5px 10px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .session-signout:hover {
+            color: #ef9a9a;
+            border-color: rgba(211,47,47,0.4);
+            background: rgba(211,47,47,0.08);
         }
 
         .field-group { display: flex; flex-direction: column; gap: 6px; }
@@ -913,7 +999,8 @@
         }
         .submit-btn:hover::before { opacity: 1; }
         .submit-btn:active { transform: translateY(0); }
-        .submit-btn.loading { pointer-events: none; opacity: 0.72; }
+        .submit-btn.loading,
+        .submit-btn:disabled { pointer-events: none; opacity: 0.72; cursor: progress; }
 
         .btn-spinner {
             width: 18px; height: 18px;
@@ -1374,7 +1461,11 @@
         ═══════════════════════════════════════════════════════════════ */
         @media (max-width: 960px) {
             .main-layout { grid-template-columns: 1fr; }
-            .creator-panel { position: static; }
+            .creator-panel { position: static; max-height: none; overflow: hidden; }
+        }
+        /* Ventanas de escritorio muy bajas: el panel deja de ser fijo para no quedar reducido a una franja */
+        @media (min-width: 961px) and (max-height: 560px) {
+            .creator-panel { position: static; max-height: none; overflow: hidden; }
         }
         @media (max-width: 640px) {
             .hero-title { font-size: 1.55rem; }
@@ -1405,7 +1496,8 @@
             backdrop-filter: blur(24px) saturate(180%);
             -webkit-backdrop-filter: blur(24px) saturate(180%);
             z-index: 9500;
-            align-items: center;
+            align-items: flex-start;   /* con margin:auto en la tarjeta: centrada si cabe, y si es más alta
+                                          que la pantalla empieza arriba y se recorre completa con scroll */
             justify-content: center;
             padding: 20px;
             overflow-y: auto;
@@ -1413,6 +1505,7 @@
         #gatekeeper-overlay.open { display: flex; }
 
         #gatekeeper-card {
+            margin: auto;
             background: linear-gradient(162deg,
                 rgba(10, 8, 30, 0.99)  0%,
                 rgba(7,  5, 20, 0.98) 50%,
@@ -1639,6 +1732,115 @@
             .gk-title   { font-size: 1.25rem; }
             .gk-divider { margin: 0 -22px 20px; }
             #gatekeeper-card { border-radius: 22px; }
+        }
+
+
+        /* ═══════════════════════════════════════════════════════════════
+           COMPUERTA DE ACCESO — Sesión de Google
+           La Red es gratuita, pero ver el feed y publicar requieren sesión de
+           Google (Firebase Auth, la misma del chat). Visible por defecto: se
+           oculta con la clase acceso-oculto en <html> al confirmarse la sesión.
+        ═══════════════════════════════════════════════════════════════ */
+        #acceso-overlay {
+            display: flex;
+            position: fixed; inset: 0;
+            background: rgba(2, 1, 14, 0.95);
+            backdrop-filter: blur(24px) saturate(180%);
+            -webkit-backdrop-filter: blur(24px) saturate(180%);
+            z-index: 9600;   /* sobre el juramento (9500): primero la sesión, después el juramento */
+            padding: 20px;
+            overflow-y: auto;
+        }
+        html.acceso-oculto #acceso-overlay { display: none; }
+        #acceso-overlay [hidden] { display: none !important; }
+
+        #acceso-card {
+            margin: auto;    /* centrado que no recorta la tarjeta en pantallas bajas */
+            max-width: 430px;
+            width: 100%;
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(162deg,
+                rgba(10, 8, 30, 0.99)  0%,
+                rgba(7,  5, 20, 0.98) 50%,
+                rgba(5,  3, 16, 0.97) 100%);
+            border: 1px solid rgba(65, 105, 225, 0.38);
+            border-radius: 28px;
+            box-shadow:
+                22px 22px 64px rgba(0, 0, 0, 0.92),
+                -10px -10px 32px rgba(65, 105, 225, 0.05),
+                0 0 100px rgba(41, 121, 255, 0.04);
+            animation: gkSlideIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .acceso-body { padding: 32px 32px 26px; text-align: center; }
+        .acceso-body .gk-subtitle { margin-bottom: 22px; }
+
+        .acceso-loader {
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+            padding: 14px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: rgba(130, 177, 255, 0.62);
+        }
+        .acceso-spinner {
+            width: 18px; height: 18px;
+            border: 2.5px solid rgba(130, 177, 255, 0.22);
+            border-top-color: var(--blue-light);
+            border-radius: 50%;
+            animation: spin 0.65s linear infinite;
+        }
+
+        .acceso-google-btn {
+            width: 100%;
+            padding: 14px 16px;
+            background: #fff;
+            border: none;
+            border-radius: 16px;
+            color: #3c4043;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 11px;
+            box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), 0 0 40px rgba(41, 121, 255, 0.1);
+            transition: transform 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out), opacity 0.2s;
+        }
+        .acceso-google-btn svg { flex-shrink: 0; }
+        .acceso-google-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 34px rgba(41, 121, 255, 0.34), 0 0 50px rgba(41, 121, 255, 0.12);
+        }
+        .acceso-google-btn:active { transform: translateY(0); }
+        .acceso-google-btn:focus-visible { outline: 2px solid var(--blue-light); outline-offset: 3px; }
+        .acceso-google-btn:disabled { opacity: 0.7; cursor: progress; transform: none; }
+
+        .acceso-status {
+            margin-top: 14px;
+            font-size: 0.82rem;
+            line-height: 1.5;
+            color: #ef9a9a;
+        }
+        .acceso-status:empty { display: none; }
+
+        .acceso-link-btn {
+            margin-top: 12px;
+            padding: 6px 10px;
+            background: none;
+            border: none;
+            color: rgba(130, 177, 255, 0.62);
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            cursor: pointer;
+        }
+        .acceso-link-btn:hover { color: var(--blue-light); }
+        .acceso-link-btn:disabled { opacity: 0.5; cursor: default; }
+
+        @media (max-width: 480px) {
+            .acceso-body { padding: 26px 22px 22px; }
+            #acceso-card { border-radius: 22px; }
         }
 
 
@@ -1934,6 +2136,17 @@
             .qc-actions { flex-direction: column; }
         }
     </style>
+
+    <script>
+        /* Quien ya entró con Google en este navegador no ve parpadear la compuerta de acceso mientras
+           Firebase confirma su sesión. Es solo una pista visual: la sesión real se comprueba en el
+           script principal antes de cargar el feed o permitir publicar. */
+        try {
+            if (localStorage.getItem('rescate_sesion_google') === '1' || localStorage.getItem('regina_registrado') === 'true') {
+                document.documentElement.classList.add('acceso-oculto');
+            }
+        } catch (e) { /* almacenamiento no disponible: se muestra la compuerta */ }
+    </script>
 </head>
 <body>
 
@@ -1987,6 +2200,16 @@
     <div class="menu-item" role="button" tabindex="0" onclick="showToast('contacto@academiarobles.com', 'info')">
         <div class="menu-item-icon">✉️</div>
         <span>Contacto</span>
+    </div>
+
+    <!-- Sesión de Google conectada — visible solo con sesión iniciada -->
+    <div id="menu-session" hidden>
+        <div class="menu-divider"></div>
+        <div class="menu-section-label">Tu sesión</div>
+        <button type="button" class="menu-item menu-item-btn" onclick="signOutUser()">
+            <div class="menu-item-icon" aria-hidden="true">🚪</div>
+            <span>Cerrar sesión</span>
+        </button>
     </div>
 
     <div class="menu-footer">
@@ -2057,8 +2280,8 @@
             <span class="hero-stat-label">Reportes Activos</span>
         </div>
         <div class="hero-stat">
-            <span class="hero-stat-num found-color" id="stat-found" aria-label="Mascotas reunidas">—</span>
-            <span class="hero-stat-label">Reunidos</span>
+            <span class="hero-stat-num found-color" id="stat-found" aria-label="Reportes en estado Encontrado">—</span>
+            <span class="hero-stat-label" title="Reportes publicados con estado Encontrado">Encontrados</span>
         </div>
         <div class="hero-stat">
             <span class="hero-stat-num" id="stat-zones">16</span>
@@ -2168,6 +2391,18 @@
         </div>
 
         <div class="creator-body">
+
+            <!-- Sesión de Google conectada: nombre, correo y salida discreta -->
+            <div class="session-strip" id="session-strip" aria-label="Sesión iniciada">
+                <div class="session-avatar" id="session-avatar" aria-hidden="true">🐾</div>
+                <div class="session-text">
+                    <div class="session-name"  id="session-name"></div>
+                    <div class="session-email" id="session-email"></div>
+                </div>
+                <button type="button" class="session-signout" onclick="signOutUser()" title="Cerrar tu sesión de Google en este dispositivo">
+                    Cerrar sesión
+                </button>
+            </div>
 
             <!-- Nombre de la mascota -->
             <div class="field-group">
@@ -2471,6 +2706,65 @@
 
 
 <!-- ═══════════════════════════════════════════════════════════════
+     COMPUERTA DE ACCESO — Sesión de Google (Firebase Auth)
+     La Red de Rescate es 100% gratuita; ver el feed y publicar piden una
+     sesión de Google. Es la misma sesión del chat (index.html): quien ya
+     entró ahí pasa directo. Visible por defecto; se oculta con la clase
+     acceso-oculto en <html> cuando la sesión queda confirmada.
+═══════════════════════════════════════════════════════════════ -->
+<div id="acceso-overlay"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="acceso-title"
+     aria-describedby="acceso-desc">
+    <div id="acceso-card">
+        <div class="gk-top-bar" aria-hidden="true"></div>
+        <div class="acceso-body">
+
+            <div class="gk-icon-wrap">
+                <span class="gk-icon" aria-hidden="true">🐾</span>
+            </div>
+
+            <div class="gk-badge-wrap">
+                <span class="gk-badge">
+                    <span class="gk-badge-dot" aria-hidden="true"></span>
+                    Red gratuita · CDMX
+                </span>
+            </div>
+
+            <h2 class="gk-title" id="acceso-title">Entra a la Red de Rescate</h2>
+            <p class="gk-subtitle" id="acceso-desc">
+                La Red es y seguirá siendo 100% gratuita. Para ver los reportes y publicar el tuyo,
+                inicia sesión con tu cuenta de Google (Gmail).
+            </p>
+
+            <!-- Estado inicial: se comprueba si ya hay sesión (la del chat sirve aquí) -->
+            <div class="acceso-loader" id="acceso-loader" role="status">
+                <span class="acceso-spinner" aria-hidden="true"></span>
+                Comprobando tu sesión…
+            </div>
+
+            <button type="button" class="acceso-google-btn" id="acceso-google-btn" onclick="signInWithGoogle()" hidden>
+                <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                <span id="acceso-google-label">Iniciar sesión con Google</span>
+            </button>
+
+            <p class="acceso-status" id="acceso-status" role="alert"></p>
+
+            <button type="button" class="acceso-link-btn" id="acceso-otra-cuenta" onclick="signOutUser()" hidden>Usar otra cuenta</button>
+            <button type="button" class="acceso-link-btn" id="acceso-reintentar" onclick="window.location.reload()" hidden>Recargar la página</button>
+
+            <p class="gk-footer-note">
+                Al continuar aceptas nuestros
+                <a href="./terminos.html" target="_blank" rel="noopener noreferrer">Términos y Privacidad</a>.
+            </p>
+
+        </div>
+    </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
      GATEKEEPER MODAL — Disclaimer & Community Oath
      Appears automatically on first visit to Red de Rescate.
      Cannot be closed with the X, Escape, or backdrop click.
@@ -2631,7 +2925,9 @@
 
 /* ─────────────────────────────────────────────────────────────────
    FIREBASE INITIALIZATION
-   Same project config as index.html — guard against re-init
+   Same project config as index.html — guard against re-init.
+   Mismo proyecto y mismo dominio que el chat: la sesión de Firebase Auth
+   es compartida, así que quien ya entró con Google allí entra directo aquí.
 ───────────────────────────────────────────────────────────────── */
 const FIREBASE_CONFIG = {
     apiKey:            'AIzaSyBLFAnOOc51GdRHoCMUyUO_SmuR8Vnen24',
@@ -2642,11 +2938,18 @@ const FIREBASE_CONFIG = {
     appId:             '1:656152984772:web:629e4c16fd0897dc22dd91'
 };
 
-if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
-
-const db      = firebase.firestore();
-const auth    = firebase.auth();
-const storage = firebase.storage();
+let db = null, auth = null, storage = null;
+let firebaseReady = false;
+try {
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    db      = firebase.firestore();
+    auth    = firebase.auth();
+    storage = firebase.storage();
+    firebaseReady = true;
+} catch (err) {
+    // El SDK no cargó (sin red o bloqueado): la compuerta de acceso lo avisa en lugar de dejar la página a medias
+    console.error('[Rescate] Firebase no disponible:', err);
+}
 
 /* ─────────────────────────────────────────────────────────────────
    FIRESTORE COLLECTION
@@ -2664,10 +2967,31 @@ const state = {
     sortOrder:      'reciente',
     unsubscribe:    null,     // Firestore real-time listener handle
     selectedPhoto:  null,     // File object for upload
-    currentUser:    null,     // { uid, email, nombre }
+    currentUser:    null,     // { uid, email, nombre } — sesión de Google confirmada
     email:          null,     // Firebase Auth email — usado para RBAC admin
     isAdmin:        false,    // true solo para ADMIN_EMAILS
+    acceso:         'comprobando', // 'comprobando' | 'entrar' | 'vincular' | 'dentro' | 'sin-firebase'
 };
+
+/* ─────────────────────────────────────────────────────────────────
+   BLOQUEO DE SCROLL DEL FONDO
+   Una sola regla para todas las capas: el fondo solo se desbloquea cuando
+   no queda ninguna abierta. Así cerrar una capa (o pulsar Escape) nunca
+   libera el scroll mientras el juramento o la compuerta siguen a la vista.
+───────────────────────────────────────────────────────────────── */
+/* Capas que exigen una acción explícita: no se cierran con Escape ni con clic fuera */
+function isBlockingGateOpen() {
+    return !document.documentElement.classList.contains('acceso-oculto')
+        || document.getElementById('gatekeeper-overlay').classList.contains('open');
+}
+
+function syncScrollLock() {
+    const anyLayerOpen = isBlockingGateOpen()
+        || document.getElementById('side-menu').classList.contains('open')
+        || document.getElementById('contact-modal').classList.contains('open')
+        || document.getElementById('admin-panel-overlay').classList.contains('open');
+    document.body.style.overflow = anyLayerOpen ? 'hidden' : '';
+}
 
 /* ─────────────────────────────────────────────────────────────────
    SIDEBAR
@@ -2675,37 +2999,294 @@ const state = {
 function openSideMenu() {
     document.getElementById('side-menu').classList.add('open');
     document.getElementById('menu-overlay').classList.add('active');
-    document.body.style.overflow = 'hidden';
+    syncScrollLock();
 }
 function closeSideMenu() {
     document.getElementById('side-menu').classList.remove('open');
     document.getElementById('menu-overlay').classList.remove('active');
-    document.body.style.overflow = '';
-}
-
-function scrollToCreator() {
-    document.getElementById('creator-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    syncScrollLock();
 }
 
 /* ─────────────────────────────────────────────────────────────────
-   AUTH — Mirror user from localStorage (same keys as index.html)
+   BARRAS FIJAS — alto real de la barra de filtros
+   Las alcaldías ocupan de uno a tres renglones según el ancho. El panel
+   "Publicar Reporte" (sticky) y scrollToCreator() se colocan con la
+   variable CSS --rsc-filter-h, que aquí se mantiene con la medida real.
 ───────────────────────────────────────────────────────────────── */
-function syncUserFromStorage() {
-    const nombre  = localStorage.getItem('regina_nombre');
-    const foto    = localStorage.getItem('regina_foto_url');
-    const uid     = localStorage.getItem('regina_user_id');
+function syncStickyOffsets() {
+    const bar = document.querySelector('.filter-section');
+    if (!bar) return;
+    const height = Math.ceil(bar.getBoundingClientRect().height);
+    if (height > 0) document.documentElement.style.setProperty('--rsc-filter-h', height + 'px');
+}
 
-    if (nombre) {
-        document.getElementById('menu-user-name').textContent = nombre;
-        document.getElementById('menu-user-sub').textContent  = 'Miembro activo';
+function watchStickyOffsets() {
+    syncStickyOffsets();
+    const bar = document.querySelector('.filter-section');
+    if (bar && 'ResizeObserver' in window) new ResizeObserver(syncStickyOffsets).observe(bar);
+    else window.addEventListener('resize', syncStickyOffsets);
+}
+
+function scrollToCreator() {
+    const panel = document.getElementById('creator-panel');
+    panel.scrollTop = 0;   // el formulario se muestra desde el inicio aunque el panel tenga scroll propio
+    // scroll-margin-top (CSS) lo deja alineado bajo el encabezado y la barra de filtros
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   ACCESO CON GOOGLE — Compuerta de sesión
+   La Red de Rescate es gratuita, pero ver el feed y publicar requieren una
+   sesión de Firebase Auth con cuenta de Google. Es la misma sesión del chat
+   (index.html): quien ya entró allí pasa directo, sin volver a iniciar sesión.
+───────────────────────────────────────────────────────────────── */
+const ACCESS_HINT_KEY  = 'rescate_sesion_google';   // solo evita que la compuerta parpadee a quien ya entró
+const POPUP_TIMEOUT_MS = 180000;                    // una ventana emergente que nunca responde libera el botón
+const AUTH_WATCHDOG_MS = 8000;                      // si Firebase no contesta, se ofrece el acceso de todos modos
+const NO_FIREBASE_MSG  = '⚠️ No pude cargar el acceso con Google. Revisa tu conexión y recarga la página.';
+
+const ACCESS_TEXTS = {
+    entrar: {
+        title:  'Entra a la Red de Rescate',
+        desc:   'La Red es y seguirá siendo 100% gratuita. Para ver los reportes y publicar el tuyo, inicia sesión con tu cuenta de Google (Gmail).',
+        button: 'Iniciar sesión con Google',
+    },
+    // Hay una sesión anterior (correo o Facebook) a la que solo le falta la cuenta de Google
+    vincular: {
+        title:  'Un último paso',
+        desc:   'Tu sesión actual aún no tiene una cuenta de Google. Vincúlala para entrar a la Red: conservas tu cuenta, tus puntos y tu membresía.',
+        button: 'Vincular mi cuenta de Google',
+    },
+};
+
+let accessFlowActive = false;   // hay un inicio de sesión en curso: él resuelve el acceso al terminar
+
+/* ¿La cuenta de Firebase tiene vinculada una identidad de Google? */
+function hasGoogle(user) {
+    return !!user && (user.providerData || []).some(p => p && p.providerId === 'google.com');
+}
+
+/* Nombre, foto y correo de la sesión. En una cuenta anterior (correo o Facebook) vinculada
+   después con Google, esos datos pueden venir solo en el proveedor de Google. */
+function sessionProfile(user) {
+    const google = (user.providerData || []).find(p => p && p.providerId === 'google.com') || {};
+    return {
+        uid:    user.uid,
+        nombre: user.displayName || google.displayName || 'Rescatista',
+        foto:   user.photoURL || google.photoURL || '',
+        email:  user.email || google.email || '',
+    };
+}
+
+function setAccessStatus(text) {
+    document.getElementById('acceso-status').textContent = text || '';
+}
+
+/* Muestra la compuerta en el modo indicado: 'entrar', 'vincular' o 'sin-firebase' */
+function showAccessGate(mode) {
+    state.acceso = mode;
+    const interactive = mode === 'entrar' || mode === 'vincular';
+    const texts = ACCESS_TEXTS[mode === 'vincular' ? 'vincular' : 'entrar'];
+    document.getElementById('acceso-title').textContent        = texts.title;
+    document.getElementById('acceso-desc').textContent         = texts.desc;
+    document.getElementById('acceso-google-label').textContent = texts.button;
+    document.getElementById('acceso-loader').hidden     = true;
+    document.getElementById('acceso-google-btn').hidden = !interactive;
+    // Con una sesión abierta que aún no da acceso se ofrece salir de ella: nunca hay callejón sin salida
+    document.getElementById('acceso-otra-cuenta').hidden = !(interactive && auth && auth.currentUser);
+    document.getElementById('acceso-reintentar').hidden  = mode !== 'sin-firebase';
+    if (mode === 'sin-firebase') setAccessStatus(NO_FIREBASE_MSG);
+
+    document.documentElement.classList.remove('acceso-oculto');
+    syncScrollLock();
+    if (interactive) setTimeout(() => document.getElementById('acceso-google-btn').focus(), 80);
+}
+
+/* Traduce un error de acceso de Firebase a un aviso claro para el usuario */
+function accessErrorMessage(err) {
+    const byCode = {
+        'auth/popup-closed-by-user':    'Se cerró la ventana antes de terminar. Inténtalo de nuevo cuando quieras.',
+        'auth/cancelled-popup-request': 'Se cerró la ventana antes de terminar. Inténtalo de nuevo cuando quieras.',
+        'auth/user-cancelled':          'Cancelaste el acceso. Inténtalo de nuevo cuando quieras.',
+        'auth/popup-blocked':           'Tu navegador bloqueó la ventana emergente. Permítela para este sitio e inténtalo de nuevo.',
+        'acceso/tiempo-agotado':        'La ventana de acceso no respondió. Inténtalo de nuevo.',
+        'auth/network-request-failed':  'No hay conexión con el servicio de acceso. Revisa tu internet e inténtalo de nuevo.',
+        'auth/too-many-requests':       'Demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.',
+        'auth/user-disabled':           'Esta cuenta está deshabilitada. Escríbenos a contacto@academiarobles.com.',
+        'auth/account-exists-with-different-credential': 'Ese correo ya está registrado con otro método de acceso. Entra primero desde Regina Valentina IA y vincula ahí tu cuenta de Google.',
+        'auth/credential-already-in-use': 'Esa cuenta de Google ya pertenece a otro usuario. Toca "Usar otra cuenta" y entra directo con Google.',
+        'auth/unauthorized-domain':     'Este dominio no está autorizado para iniciar sesión. Avísanos a contacto@academiarobles.com.',
+        'auth/operation-not-supported-in-this-environment': 'Este navegador no permite el acceso con ventana emergente. Abre la página en Chrome o Safari.',
+    };
+    return '⚠️ ' + (byCode[err && err.code] || 'No se pudo completar el acceso con Google. Inténtalo de nuevo.');
+}
+
+/* Rechaza si la promesa no termina a tiempo (una ventana emergente que nunca responde) */
+function withTimeout(promise, ms) {
+    let timer;
+    const limit = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('Tiempo de espera agotado'), { code: 'acceso/tiempo-agotado' })), ms);
+    });
+    return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+/* Abre la ventana de Google y devuelve la sesión. Si ya hay una sesión anterior (correo o
+   Facebook) le VINCULA la cuenta de Google en lugar de crear otra: conserva su usuario. */
+async function getGoogleSession() {
+    const current = auth.currentUser;
+    if (current && hasGoogle(current)) return current;
+
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    if (!current) return (await auth.signInWithPopup(provider)).user;
+
+    try {
+        return (await current.linkWithPopup(provider)).user;
+    } catch (err) {
+        // Esa cuenta de Google ya es un usuario registrado: se entra con ella
+        const alreadyExists = err && (err.code === 'auth/credential-already-in-use' || err.code === 'auth/email-already-in-use');
+        if (alreadyExists && err.credential) return (await auth.signInWithCredential(err.credential)).user;
+        throw err;
     }
+}
 
-    if (foto) {
-        const av = document.getElementById('menu-avatar');
-        av.innerHTML = `<img src="${escapeAttr(foto)}" alt="Avatar de ${escapeAttr(nombre || 'usuario')}">`;
+/* Botón "Iniciar sesión con Google" de la compuerta. El botón SIEMPRE se restaura, falle lo que falle. */
+async function signInWithGoogle() {
+    if (accessFlowActive) return;
+    if (!firebaseReady) { showAccessGate('sin-firebase'); return; }
+
+    accessFlowActive = true;
+    const btn      = document.getElementById('acceso-google-btn');
+    const label    = document.getElementById('acceso-google-label');
+    const otherBtn = document.getElementById('acceso-otra-cuenta');
+    btn.disabled = true;
+    otherBtn.disabled = true;
+    label.textContent = 'Conectando con Google…';
+    setAccessStatus('');
+    try {
+        const user = await withTimeout(getGoogleSession(), POPUP_TIMEOUT_MS);
+        resolveAccess(user, { welcome: true });
+    } catch (err) {
+        console.error('[Rescate] Falló el acceso con Google:', err);
+        setAccessStatus(accessErrorMessage(err));
+    } finally {
+        accessFlowActive = false;
+        btn.disabled = false;
+        otherBtn.disabled = false;
+        label.textContent = ACCESS_TEXTS[state.acceso === 'vincular' ? 'vincular' : 'entrar'].button;
     }
+}
 
-    state.currentUser = uid ? { uid, nombre: nombre || 'Anónimo' } : null;
+/* Única puerta de entrada: decide qué ve el visitante según su sesión de Firebase. La llaman el
+   detector de sesión (al cargar, o si la sesión cambia en otra pestaña) y el botón de Google. */
+function resolveAccess(user, { welcome = false } = {}) {
+    if (hasGoogle(user)) grantAccess(user, welcome);
+    else revokeAccess(user ? 'vincular' : 'entrar');
+}
+
+function grantAccess(user, welcome) {
+    const profile = sessionProfile(user);
+    state.acceso      = 'dentro';
+    state.email       = profile.email || null;
+    state.currentUser = { uid: profile.uid, email: profile.email, nombre: profile.nombre };
+    checkAdminAccess(state.email);
+    renderSession(profile);
+    try { localStorage.setItem(ACCESS_HINT_KEY, '1'); } catch { /* almacenamiento no disponible */ }
+
+    setAccessStatus('');
+    document.documentElement.classList.add('acceso-oculto');
+    syncScrollLock();
+    initGatekeeper();                              // juramento comunitario: solo la primera vez en este dispositivo
+    if (!state.unsubscribe) startFeedListener();   // el feed solo se carga con sesión de Google
+    if (welcome) showToast(`¡Bienvenido/a, ${profile.nombre}! 🐾`, 'success');
+}
+
+function revokeAccess(mode) {
+    state.email       = null;
+    state.currentUser = null;
+    checkAdminAccess(null);
+    renderSession(null);
+    try {
+        // Las pistas de "ya entró" dejan de ser ciertas (la del chat se regenera al entrar de nuevo)
+        localStorage.removeItem(ACCESS_HINT_KEY);
+        localStorage.removeItem('regina_registrado');
+    } catch { /* almacenamiento no disponible */ }
+
+    // Sin sesión no queda nada del feed a la vista ni en memoria
+    if (state.unsubscribe) { state.unsubscribe(); state.unsubscribe = null; }
+    state.reports = [];
+    resetFeedView();
+    closeSideMenu();
+    closeContactModal();
+    closeAuditPanel();
+    showAccessGate(mode);
+}
+
+function startAccessControl() {
+    syncScrollLock();
+    if (!firebaseReady) { showAccessGate('sin-firebase'); return; }
+
+    // Si Firebase no contesta (almacenamiento bloqueado o red muy lenta) se ofrece el acceso de todos modos
+    const watchdog = setTimeout(() => {
+        if (state.acceso === 'comprobando') showAccessGate('entrar');
+    }, AUTH_WATCHDOG_MS);
+
+    auth.onAuthStateChanged((user) => {
+        clearTimeout(watchdog);
+        if (accessFlowActive) return;
+        resolveAccess(user);
+    });
+}
+
+/* Nombre y correo de la cuenta conectada: cabecera del menú lateral y franja del panel de publicación */
+function renderSession(profile) {
+    const signedIn = !!profile;
+    document.getElementById('menu-user-name').textContent = signedIn ? profile.nombre : 'Visitante';
+    document.getElementById('menu-user-sub').textContent  = signedIn ? (profile.email || 'Sesión con Google') : 'Red de Rescate CDMX';
+    document.getElementById('session-name').textContent   = signedIn ? profile.nombre : '';
+    document.getElementById('session-email').textContent  = signedIn ? profile.email : '';
+    paintAvatar(document.getElementById('menu-avatar'), profile);
+    paintAvatar(document.getElementById('session-avatar'), profile);
+    document.getElementById('session-strip').classList.toggle('visible', signedIn);
+    document.getElementById('menu-session').hidden = !signedIn;
+}
+
+function paintAvatar(container, profile) {
+    container.textContent = '🐾';
+    if (!profile || !profile.foto) return;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';   // las fotos de perfil de Google rechazan algunas peticiones con referrer
+    img.onerror = () => { container.textContent = '🐾'; };
+    img.src = profile.foto;
+    container.replaceChildren(img);
+}
+
+/* Datos de cuenta que guarda el chat (index.html) en este dispositivo: se retiran al cerrar sesión
+   para que no queden nombre, foto, membresía ni puntos de la cuenta que sale. */
+function clearStoredAccount() {
+    try {
+        ['regina_registrado', 'regina_user_id', 'regina_nombre', 'regina_foto_url', 'regina_is_premium',
+         'regina_is_admin', 'regina_is_director', 'regina_intentos_restantes', 'regina_total_insignias']
+            .forEach(key => localStorage.removeItem(key));
+        Object.keys(localStorage)
+            .filter(key => key.startsWith('regina_pts_'))
+            .forEach(key => localStorage.removeItem(key));
+        localStorage.removeItem(ACCESS_HINT_KEY);
+    } catch { /* almacenamiento no disponible */ }
+}
+
+async function signOutUser() {
+    if (!firebaseReady) return;
+    try {
+        await auth.signOut();   // onAuthStateChanged devuelve la compuerta de acceso
+    } catch (err) {
+        console.error('[Rescate] No se pudo cerrar la sesión:', err);
+        showToast('No se pudo cerrar la sesión. Intenta de nuevo.', 'error');
+        return;
+    }
+    clearStoredAccount();
+    showToast('Sesión cerrada. ¡Vuelve pronto! 🐾', 'info');
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -2805,9 +3386,20 @@ async function uploadPhoto(file, reportId) {
 
 /* ─────────────────────────────────────────────────────────────────
    SUBMIT REPORT — FASE 2 & 4
-   Validates → (optional) moderation → uploads photo → saves to Firestore
+   Validates → AI moderation → uploads photo → saves to Firestore
 ───────────────────────────────────────────────────────────────── */
 async function submitReport() {
+    const btn = document.getElementById('submit-btn');
+    if (btn.disabled) return;   // ya hay un envío en curso
+
+    // Publicar requiere la sesión de Google confirmada (la compuerta de acceso)
+    if (state.acceso !== 'dentro') {
+        showToast(state.acceso === 'comprobando'
+            ? 'Estamos comprobando tu sesión. Intenta de nuevo en un momento.'
+            : 'Inicia sesión con Google para publicar tu reporte.', 'error');
+        return;
+    }
+
     const nombre   = document.getElementById('f-nombre').value.trim();
     const especie  = document.getElementById('f-especie').value;
     const estado   = document.getElementById('f-estado').value;
@@ -2823,8 +3415,10 @@ async function submitReport() {
     if (!desc)     { showToast('Añade una descripción de la mascota', 'error');           return; }
     if (!contacto) { showToast('Proporciona al menos un dato de contacto', 'error');      return; }
 
-    const btn = document.getElementById('submit-btn');
+    // Deshabilitado de verdad durante el envío: ni el doble clic ni Enter/Espacio duplican el reporte
+    btn.disabled = true;
     btn.classList.add('loading');
+    btn.setAttribute('aria-busy', 'true');
 
     try {
         /* ── Pipeline de Moderación IA ──────────────────────────
@@ -2832,8 +3426,8 @@ async function submitReport() {
            Resultado determina estado_moderacion: 'publicado' | 'cuarentena'.
            El post SIEMPRE se guarda — nunca se bloquea sin registro.
         ─────────────────────────────────────────────────────── */
-        const textoAModeran = `${nombre} ${especie} ${desc} ${contacto}`;
-        const modResult = await moderateContent(textoAModeran);
+        const textoAModerar = `${nombre} ${especie} ${desc} ${contacto}`;
+        const modResult = await moderateContent(textoAModerar);
 
         // Pre-generate Firestore doc ID so we can name the Storage file
         const docRef   = db.collection(RESCUE_COLLECTION).doc();
@@ -2870,7 +3464,6 @@ async function submitReport() {
             motivo_ia:          modResult.motivo_ia         || null,
             aprobado:           modResult.approved          !== false,
             moderado:           true,
-            reportes_abuso:     0,
         };
 
         await docRef.set(reportDoc);
@@ -2886,7 +3479,9 @@ async function submitReport() {
         console.error('[Rescate] Error al publicar reporte:', err);
         showToast('Error al publicar. Verifica tu conexión e intenta de nuevo.', 'error');
     } finally {
+        btn.disabled = false;
         btn.classList.remove('loading');
+        btn.removeAttribute('aria-busy');
     }
 }
 
@@ -2903,18 +3498,12 @@ function resetCreatorForm() {
    Retorna { approved, motivo_ia, estado_moderacion }.
    Fail-open: si el servicio falla, el post se aprueba por defecto.
 ───────────────────────────────────────────────────────────────── */
-const MODERATION_ENABLED = true;
-
 async function moderateContent(text) {
-    if (!MODERATION_ENABLED) {
-        return { approved: true, motivo_ia: null, estado_moderacion: 'publicado' };
-    }
-
     try {
         const res = await fetch(`${getApiUrl()}/moderate`, {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ text, context: 'rescue_report' })
+            body:    JSON.stringify({ text })
         });
         if (!res.ok) throw new Error('Moderation service unavailable');
         return await res.json(); // { approved, motivo_ia, estado_moderacion }
@@ -2962,33 +3551,58 @@ function startFeedListener() {
 
 /* ─────────────────────────────────────────────────────────────────
    STATS
+   Los contadores del encabezado dependen solo de los datos (no de los
+   filtros): se actualizan cuando llega un cambio del feed.
 ───────────────────────────────────────────────────────────────── */
 function updateStats() {
-    const total = state.reports.length;
-    const found = state.reports.filter(r => r.estado === 'encontrado').length;
+    const total       = state.reports.length;
+    const encontrados = state.reports.filter(r => r.estado === 'encontrado').length;   // reportes en estado "Encontrado"
 
     animateCounter('stat-total', total);
-    animateCounter('stat-found', found);
-
-    const visible = getFilteredReports().length;
-    document.getElementById('filter-count').textContent =
-        (state.selectedZone === 'todos' && !state.selectedStatus)
-            ? `${total} reportes`
-            : `${visible} resultado${visible !== 1 ? 's' : ''}`;
+    animateCounter('stat-found', encontrados);
 }
 
+/* Etiqueta de la barra de filtros: total de reportes o resultados del filtro activo */
+function updateFilterCount(visible) {
+    const total  = state.reports.length;
+    const plural = (n, word) => `${n} ${word}${n !== 1 ? 's' : ''}`;
+    document.getElementById('filter-count').textContent =
+        (state.selectedZone === 'todos' && !state.selectedStatus)
+            ? plural(total, 'reporte')
+            : plural(visible, 'resultado');
+}
+
+const counterAnims = new Map();   // elId → { target, timer }
+
 function animateCounter(elId, target) {
-    const el    = document.getElementById(elId);
+    const el = document.getElementById(elId);
     if (!el) return;
-    const start = parseInt(el.textContent) || 0;
+    const running = counterAnims.get(elId);
+    if (running && running.target === target) return;   // mismo valor: la animación no se relanza
+    if (running) clearInterval(running.timer);
+
+    const start = parseInt(el.textContent, 10) || 0;
     const delta = target - start;
     const STEPS = 22;
     let   step  = 0;
-    const t     = setInterval(() => {
+    const timer = setInterval(() => {
         step++;
         el.textContent = Math.round(start + delta * (step / STEPS));
-        if (step >= STEPS) { el.textContent = target; clearInterval(t); }
+        if (step >= STEPS) { el.textContent = target; clearInterval(timer); }
     }, 22);
+    counterAnims.set(elId, { target, timer });
+}
+
+/* Devuelve el feed y los contadores a su estado de espera (sin sesión no hay datos a la vista) */
+const FEED_SKELETON_HTML = document.getElementById('feed-grid').innerHTML;
+
+function resetFeedView() {
+    document.getElementById('feed-grid').innerHTML = FEED_SKELETON_HTML;
+    counterAnims.forEach(anim => clearInterval(anim.timer));
+    counterAnims.clear();
+    document.getElementById('stat-total').textContent   = '—';
+    document.getElementById('stat-found').textContent   = '—';
+    document.getElementById('filter-count').textContent = 'Cargando…';
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -3012,7 +3626,6 @@ function setZoneFilter(btn, zone) {
     btn.classList.add('active');
     btn.setAttribute('aria-pressed', 'true');
     renderFeed();
-    updateStats();
 }
 
 function toggleStatusFilter(btn, status) {
@@ -3030,7 +3643,6 @@ function toggleStatusFilter(btn, status) {
         btn.setAttribute('aria-pressed', 'true');
     }
     renderFeed();
-    updateStats();
 }
 
 function clearFilters() {
@@ -3047,7 +3659,6 @@ function clearFilters() {
         b.setAttribute('aria-pressed', 'false');
     });
     renderFeed();
-    updateStats();
 }
 
 function setSortOrder(order, btn) {
@@ -3063,10 +3674,12 @@ function setSortOrder(order, btn) {
 
 /* ─────────────────────────────────────────────────────────────────
    RENDER FEED — Build DOM from filtered state.reports
+   También actualiza la etiqueta de resultados de la barra de filtros.
 ───────────────────────────────────────────────────────────────── */
 function renderFeed() {
     const grid    = document.getElementById('feed-grid');
     const reports = getFilteredReports();
+    updateFilterCount(reports.length);
 
     if (reports.length === 0) {
         grid.innerHTML = buildEmptyState();
@@ -3164,7 +3777,9 @@ function openContactModal(docId, event) {
     const r = state.reports.find(x => x._docId === docId);
     if (!r) return;
 
-    const nombre   = escapeHtml(r.nombre_mascota || 'esta mascota');
+    // Texto sin escapar: se escapa una sola vez, justo donde se inserta como HTML
+    // (textContent no lo necesita), para que "D'Artagnan" se lea tal cual.
+    const nombre   = r.nombre_mascota || 'esta mascota';
     const contacto = r.contacto || '';
     const isPhone  = /[\d\s\-\+\(\)]{7,}/.test(contacto);
     const isEmail  = contacto.includes('@');
@@ -3172,7 +3787,9 @@ function openContactModal(docId, event) {
     const icon  = isPhone ? '📱' : isEmail ? '✉️' : '💬';
     const label = isPhone ? 'WhatsApp / Teléfono' : isEmail ? 'Correo electrónico' : 'Datos de contacto';
 
-    const waNumber = contacto.replace(/\D/g, '');
+    // wa.me necesita el número con prefijo de país: a un número local de 10 dígitos se le antepone 52 (México)
+    const digits   = contacto.replace(/\D/g, '');
+    const waNumber = digits.length === 10 ? '52' + digits : digits;
 
     document.getElementById('modal-pet-name').textContent = nombre;
     document.getElementById('contact-modal-body').innerHTML = `
@@ -3182,7 +3799,7 @@ function openContactModal(docId, event) {
                 <div class="ci-label">${escapeHtml(label)}</div>
                 <div class="ci-value">${escapeHtml(contacto)}</div>
             </div>
-            <button class="copy-btn" onclick="copyText('${escapeAttr(contacto)}')" aria-label="Copiar dato de contacto">
+            <button class="copy-btn" data-copy="${escapeAttr(contacto)}" onclick="copyText(this.dataset.copy)" aria-label="Copiar dato de contacto">
                 <i class="fa-regular fa-copy" aria-hidden="true"></i> Copiar
             </button>
         </div>
@@ -3209,7 +3826,7 @@ function openContactModal(docId, event) {
         </div>`;
 
     document.getElementById('contact-modal').classList.add('open');
-    document.body.style.overflow = 'hidden';
+    syncScrollLock();
 
     // Focus trap: focus the close button
     setTimeout(() => document.querySelector('#contact-modal .modal-close')?.focus(), 80);
@@ -3217,7 +3834,7 @@ function openContactModal(docId, event) {
 
 function closeContactModal() {
     document.getElementById('contact-modal').classList.remove('open');
-    document.body.style.overflow = '';
+    syncScrollLock();
 }
 
 // Close modal on overlay click
@@ -3258,7 +3875,7 @@ function openAuditPanel() {
     const overlay = document.getElementById('admin-panel-overlay');
     overlay.classList.add('open');
     overlay.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
+    syncScrollLock();
     loadQuarantinePosts();
 }
 
@@ -3266,7 +3883,7 @@ function closeAuditPanel() {
     const overlay = document.getElementById('admin-panel-overlay');
     overlay.classList.remove('open');
     overlay.setAttribute('aria-hidden', 'true');
-    document.body.style.overflow = '';
+    syncScrollLock();
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -3505,7 +4122,8 @@ function escapeAttr(s) { return escapeHtml(String(s ?? '')); }
 
 /* ─────────────────────────────────────────────────────────────────
    GATEKEEPER — Community Oath Modal
-   Shows automatically on first visit to Red de Rescate CDMX.
+   Shows automatically on first visit to Red de Rescate CDMX, una vez
+   confirmada la sesión de Google (la compuerta de acceso va primero).
    The user MUST click "Acepto y me comprometo" to proceed.
    Rules enforced by design:
      · No X button on the modal — none exists in the DOM.
@@ -3519,8 +4137,9 @@ const GATEKEEPER_LS_KEY = 'rescate_juramento_aceptado';
 function initGatekeeper() {
     if (localStorage.getItem(GATEKEEPER_LS_KEY) !== '1') {
         const overlay = document.getElementById('gatekeeper-overlay');
+        if (overlay.classList.contains('open')) return;   // ya está a la vista
         overlay.classList.add('open');
-        document.body.style.overflow = 'hidden';
+        syncScrollLock();
         // Delay focus to after animation completes for accessibility
         setTimeout(() => {
             const btn = document.getElementById('gatekeeper-accept-btn');
@@ -3539,54 +4158,39 @@ function acceptDisclaimer() {
         overlay.classList.remove('open');
         overlay.style.opacity    = '';
         overlay.style.transition = '';
-        document.body.style.overflow = '';
+        syncScrollLock();
     }, 460);
 }
 
 /* ─────────────────────────────────────────────────────────────────
    KEYBOARD ACCESSIBILITY
-   Escape closes sidebar and contact modal, but NOT the gatekeeper.
-   The gatekeeper can only be dismissed by explicit user acceptance.
+   Escape closes sidebar, contact modal and audit panel, but NOT the
+   gatekeeper ni la compuerta de acceso: ambas exigen una acción explícita.
+   Mientras una de ellas sigue abierta, Escape no hace nada, así que el
+   scroll del fondo permanece bloqueado.
 ───────────────────────────────────────────────────────────────── */
 document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        closeSideMenu();
-        closeContactModal();
-        closeAuditPanel(); // Admin panel también responde a Escape
-        // Nota: el gatekeeper NO responde a Escape — la aceptación es obligatoria.
-    }
+    if (e.key !== 'Escape') return;
+    if (isBlockingGateOpen()) return;
+    closeSideMenu();
+    closeContactModal();
+    closeAuditPanel(); // Admin panel también responde a Escape
 });
 
 /* ─────────────────────────────────────────────────────────────────
    BOOTSTRAP — runs on DOMContentLoaded
 ───────────────────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
-    syncUserFromStorage();
-    initGatekeeper(); // Show disclaimer on first visit, skip on return
+    watchStickyOffsets();
 
-    /* ── Auth state → RBAC admin access ──────────────────────────
-       Firebase resuelve el usuario autenticado de forma asíncrona.
-       checkAdminAccess() muestra u oculta el botón de Auditoría IA
-       basándose en el email real de Firebase Auth (no localStorage).
+    /* ── Sesión de Google → acceso, feed y RBAC admin ─────────────
+       Firebase resuelve la sesión de forma asíncrona (la misma del chat).
+       Con sesión de Google: se muestra el juramento la primera vez, se
+       carga el feed en vivo y checkAdminAccess() decide el botón de
+       Auditoría con el email real de Firebase Auth (no localStorage).
+       Sin ella: compuerta de acceso con "Iniciar sesión con Google".
     ─────────────────────────────────────────────────────────────── */
-    auth.onAuthStateChanged((firebaseUser) => {
-        if (firebaseUser) {
-            state.email = firebaseUser.email;
-            state.currentUser = {
-                uid:    firebaseUser.uid,
-                email:  firebaseUser.email,
-                nombre: localStorage.getItem('regina_nombre')
-                        || firebaseUser.displayName
-                        || 'Anónimo',
-            };
-        } else {
-            state.email       = null;
-            state.currentUser = null;
-        }
-        checkAdminAccess(state.email);
-    });
-
-    startFeedListener();
+    startAccessControl();
 });
 </script>
 

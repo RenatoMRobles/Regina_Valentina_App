@@ -577,6 +577,16 @@
             border-color: rgba(194,24,91,0.7);
             box-shadow: var(--nm-inset), 0 0 0 3px rgba(194,24,91,0.12);
         }
+        /* Autocompletado del navegador: conserva el fondo oscuro y el color de texto de la paleta */
+        .input-area input:-webkit-autofill {
+            -webkit-text-fill-color: var(--text-main);
+            caret-color: var(--text-main);
+            box-shadow: var(--nm-inset), 0 0 0 1000px var(--input-bg, var(--bg-body)) inset;
+            transition: background-color 9999s ease-in-out 0s, border-color 0.2s;
+        }
+        .input-area input:-webkit-autofill:focus {
+            box-shadow: var(--nm-inset), 0 0 0 1000px var(--input-bg, var(--bg-body)) inset, 0 0 0 3px rgba(194,24,91,0.12);
+        }
         .input-controls { display: flex; justify-content: space-between; align-items: center; width: 100%; }
         .input-icons { display: flex; gap: 15px; }
         .input-controls button.btn-enviar {
@@ -654,6 +664,35 @@
             border-color: rgba(194,24,91,0.6);
             box-shadow: var(--nm-inset), 0 0 0 2px rgba(194,24,91,0.12);
         }
+        .modal-input:-webkit-autofill {
+            -webkit-text-fill-color: var(--text-main);
+            caret-color: var(--text-main);
+            box-shadow: var(--nm-inset), 0 0 0 1000px var(--input-bg, #0d0d1a) inset;
+            transition: background-color 9999s ease-in-out 0s, border-color 0.2s;
+        }
+
+        /* ── Compuerta de acceso: sesión con Google obligatoria ── */
+        .auth-bienvenida-texto { color: var(--text-main); opacity: 0.86; font-size: 0.98em; line-height: 1.55; margin: 0 0 18px; }
+        .auth-bienvenida-nota { color: var(--text-main); opacity: 0.55; font-size: 0.78em; line-height: 1.45; margin: 12px 0 0; }
+        .auth-bienvenida-nota a { color: #ff9800; font-weight: bold; }
+        .auth-enlace-discreto {
+            background: none; border: none; padding: 6px; margin-top: 8px; cursor: pointer; font-family: inherit;
+            color: var(--text-main); opacity: 0.55; font-size: 0.82em; text-decoration: underline;
+        }
+        .auth-enlace-discreto:hover { opacity: 0.9; }
+        .auth-legado { margin-top: 20px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.09); }
+        .auth-legado > summary {
+            list-style: none; cursor: pointer; user-select: none; text-align: center;
+            color: var(--text-main); opacity: 0.6; font-size: 0.86em; padding: 4px; transition: opacity 0.2s;
+        }
+        .auth-legado > summary::-webkit-details-marker { display: none; }
+        .auth-legado > summary:hover, .auth-legado[open] > summary { opacity: 0.9; }
+        .auth-legado-nota { color: var(--text-main); opacity: 0.6; font-size: 0.8em; line-height: 1.45; margin: 10px 0 14px; text-align: center; }
+        .btn-cargando { opacity: 0.6 !important; cursor: progress !important; }
+
+        /* Burbuja de aviso del chat (errores de red o del servidor) */
+        .bot-message.aviso-message { border: 1px solid rgba(255,152,0,0.55); background: rgba(255,152,0,0.10); }
+
         .config-btn {
             background: rgba(255,255,255,0.04);
             color: var(--text-main);
@@ -988,7 +1027,7 @@
      MODALES
 ══════════════════════════════════════ -->
 <div id="auth-modal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:radial-gradient(ellipse at 50% 30%, rgba(30,10,55,0.94) 0%, rgba(5,3,20,0.97) 100%); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); z-index:3000; justify-content:center; align-items:center; display:none;">
-    <div class="modal-card" style="padding:40px 36px 36px; border-radius:24px; width:88%; max-width:340px; text-align:center; position:relative; overflow:hidden; border:1px solid rgba(255,255,255,0.07); background:linear-gradient(160deg, rgba(22,10,45,0.96) 0%, rgba(10,8,28,0.98) 100%);">
+    <div class="modal-card" style="padding:40px 36px 36px; border-radius:24px; width:88%; max-width:340px; max-height:calc(100vh - 110px); margin:0 14px; text-align:center; position:relative; overflow-x:hidden; overflow-y:auto; border:1px solid rgba(255,255,255,0.07); background:linear-gradient(160deg, rgba(22,10,45,0.96) 0%, rgba(10,8,28,0.98) 100%);">
         <!-- Barra de gradiente premium en la cima -->
         <div style="position:absolute; top:0; left:0; right:0; height:3px; background:linear-gradient(90deg, #e91e63, #9c27b0, #3f51b5); border-radius:24px 24px 0 0;"></div>
         <button id="auth-modal-close" onclick="document.getElementById('auth-modal').style.display='none'; vibrar(30);" style="position:absolute; top:14px; right:14px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); font-size:1.2em; color:var(--text-main); opacity:0.8; cursor:pointer; width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; padding:0; line-height:1; box-shadow:var(--nm-btn); transition:opacity 0.2s;">×</button>
@@ -997,35 +1036,48 @@
         <p style="color:var(--text-main); opacity:0.45; font-size:0.82em; margin:0 0 22px; letter-spacing:0.04em; text-transform:uppercase;">Rancho Robles Bienestar</p>
 
         <div id="auth-inputs">
-            <input type="email" id="auth-email" class="modal-input" placeholder="✉️  Correo electrónico">
-            <input type="password" id="auth-password" class="modal-input" placeholder="🔒  Contraseña">
-
-            <div style="text-align:left; margin-bottom:20px; width:100%; padding-right:10px; box-sizing:border-box;">
-                <label style="font-size:0.93em; color:var(--text-main); display:flex; align-items:flex-start; gap:8px; cursor:pointer; line-height:1.4;">
-                    <input type="checkbox" id="auth-terminos" style="width:20px; height:20px; margin-top:2px; cursor:pointer; flex-shrink:0; accent-color:#e91e63;">
-                    <span style="flex:1; opacity:0.8;">Acepto los <a href="terminos.html" target="_blank" style="color:#ff9800; text-decoration:underline; font-weight:bold;">Términos y Condiciones</a></span>
-                </label>
-            </div>
-
-            <button onclick="vibrar(40); ejecutarLogin();" style="width:100%; padding:15px; background:var(--grad-primary); color:white; border:none; border-radius:14px; font-weight:bold; cursor:pointer; margin-bottom:10px; font-size:1.05rem; box-shadow:var(--nm-btn), 0 6px 22px rgba(194,24,91,0.35); transition:all 0.2s; font-family:inherit; letter-spacing:0.02em;">Iniciar Sesión</button>
-            <button onclick="vibrar(30); solicitarReset();" style="width:100%; padding:7px; background:none; border:none; color:rgba(142,36,170,0.85); font-size:0.88rem; cursor:pointer; text-decoration:underline; margin-bottom:10px; transition:color 0.2s; font-family:inherit;">¿Olvidaste tu contraseña?</button>
-            <button onclick="vibrar(40); ejecutarRegistro();" style="width:100%; padding:14px; background:rgba(255,255,255,0.04); color:var(--text-main); border:1px solid rgba(142,36,170,0.4); border-radius:14px; font-weight:bold; cursor:pointer; font-size:1.05rem; box-shadow:var(--nm-btn); font-family:inherit; letter-spacing:0.02em; transition:all 0.2s;">Crear Cuenta Nueva</button>
-
-            <div style="margin-top:20px; text-align:center;">
-                <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
-                    <div style="flex:1; height:1px; background:rgba(255,255,255,0.1);"></div>
-                    <p style="color:var(--text-main); opacity:0.45; font-size:0.82em; margin:0; white-space:nowrap; letter-spacing:0.06em; text-transform:uppercase;">o continúa con</p>
-                    <div style="flex:1; height:1px; background:rgba(255,255,255,0.1);"></div>
-                </div>
-                <button onclick="vibrar(40); signInWithGoogle();" style="width:100%; padding:13px; background:#ffffff; color:#3c4043; border:none; border-radius:14px; font-weight:600; cursor:pointer; font-size:1rem; display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:var(--nm-btn), 0 4px 14px rgba(0,0,0,0.3); font-family:inherit; transition:all 0.2s; margin-bottom:10px;">
+            <!-- Bienvenida: el acceso a la plataforma es con cuenta de Google (Gmail) -->
+            <div id="auth-bienvenida">
+                <p id="auth-bienvenida-texto" class="auth-bienvenida-texto">Para platicar con Regina y usar la Red de Rescate, inicia sesión con tu cuenta de Google (Gmail). Es gratis y toma solo unos segundos. 🐾</p>
+                <button id="btn-auth-google" onclick="vibrar(40); signInWithGoogle();" style="width:100%; padding:14px; background:#ffffff; color:#3c4043; border:none; border-radius:14px; font-weight:600; cursor:pointer; font-size:1.05rem; display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:var(--nm-btn), 0 4px 14px rgba(0,0,0,0.3); font-family:inherit; transition:all 0.2s;">
                     <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-                    Continuar con Google
+                    <span id="btn-auth-google-label">Iniciar sesión con Google</span>
                 </button>
-                <button onclick="vibrar(40); signInWithFacebook();" style="width:100%; padding:13px; background:#1877F2; color:#ffffff; border:none; border-radius:14px; font-weight:600; cursor:pointer; font-size:1rem; display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:var(--nm-btn), 0 4px 14px rgba(24,119,242,0.35); font-family:inherit; transition:all 0.2s;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.874v2.25h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>
-                    Continuar con Facebook
-                </button>
+                <p class="auth-bienvenida-nota">Al continuar aceptas los <a href="terminos.html" target="_blank">Términos y Condiciones</a>.</p>
+                <button id="btn-auth-otra-cuenta" class="auth-enlace-discreto" onclick="vibrar(30); cerrarSesion();" style="display:none;">Usar otra cuenta</button>
             </div>
+
+            <!-- Accesos anteriores (correo o Facebook): siguen funcionando; al entrar se vinculan con Google -->
+            <details id="auth-legado" class="auth-legado">
+                <summary onclick="vibrar(20)">Otras formas de acceso (correo o Facebook)</summary>
+                <p class="auth-legado-nota">Las cuentas de correo y Facebook siguen funcionando: al entrar te pediremos vincular tu cuenta de Google, y conservas tus puntos y tu membresía.</p>
+
+                <input type="email" id="auth-email" class="modal-input" placeholder="✉️  Correo electrónico" autocomplete="username">
+                <input type="password" id="auth-password" class="modal-input" placeholder="🔒  Contraseña" autocomplete="current-password">
+
+                <div style="text-align:left; margin-bottom:20px; width:100%; padding-right:10px; box-sizing:border-box;">
+                    <label style="font-size:0.93em; color:var(--text-main); display:flex; align-items:flex-start; gap:8px; cursor:pointer; line-height:1.4;">
+                        <input type="checkbox" id="auth-terminos" style="width:20px; height:20px; margin-top:2px; cursor:pointer; flex-shrink:0; accent-color:#e91e63;">
+                        <span style="flex:1; opacity:0.8;">Acepto los <a href="terminos.html" target="_blank" style="color:#ff9800; text-decoration:underline; font-weight:bold;">Términos y Condiciones</a></span>
+                    </label>
+                </div>
+
+                <button id="btn-auth-login" onclick="vibrar(40); ejecutarLogin();" style="width:100%; padding:15px; background:var(--grad-primary); color:white; border:none; border-radius:14px; font-weight:bold; cursor:pointer; margin-bottom:10px; font-size:1.05rem; box-shadow:var(--nm-btn), 0 6px 22px rgba(194,24,91,0.35); transition:all 0.2s; font-family:inherit; letter-spacing:0.02em;">Iniciar Sesión</button>
+                <button id="btn-auth-reset" onclick="vibrar(30); solicitarReset();" style="width:100%; padding:7px; background:none; border:none; color:rgba(142,36,170,0.85); font-size:0.88rem; cursor:pointer; text-decoration:underline; margin-bottom:10px; transition:color 0.2s; font-family:inherit;">¿Olvidaste tu contraseña?</button>
+                <button id="btn-auth-registro" onclick="vibrar(40); ejecutarRegistro();" style="width:100%; padding:14px; background:rgba(255,255,255,0.04); color:var(--text-main); border:1px solid rgba(142,36,170,0.4); border-radius:14px; font-weight:bold; cursor:pointer; font-size:1.05rem; box-shadow:var(--nm-btn); font-family:inherit; letter-spacing:0.02em; transition:all 0.2s;">Crear Cuenta Nueva</button>
+
+                <div style="margin-top:20px; text-align:center;">
+                    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+                        <div style="flex:1; height:1px; background:rgba(255,255,255,0.1);"></div>
+                        <p style="color:var(--text-main); opacity:0.45; font-size:0.82em; margin:0; white-space:nowrap; letter-spacing:0.06em; text-transform:uppercase;">o continúa con</p>
+                        <div style="flex:1; height:1px; background:rgba(255,255,255,0.1);"></div>
+                    </div>
+                    <button id="btn-auth-facebook" onclick="vibrar(40); signInWithFacebook();" style="width:100%; padding:13px; background:#1877F2; color:#ffffff; border:none; border-radius:14px; font-weight:600; cursor:pointer; font-size:1rem; display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:var(--nm-btn), 0 4px 14px rgba(24,119,242,0.35); font-family:inherit; transition:all 0.2s;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.874v2.25h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z"/></svg>
+                        Continuar con Facebook
+                    </button>
+                </div>
+            </details>
         </div>
 
         <div id="logged-in-view" style="display:none; text-align:center;">
@@ -1037,7 +1089,7 @@
                 <p style="margin-top:0; font-size:1em; color:var(--text-main); font-weight:bold;">🎟️ ¿Tienes un código promocional?</p>
                 <div style="display:flex; flex-direction:column; gap:10px;">
                     <input type="text" id="input-cupon" class="modal-input" placeholder="Ej. ROBLESVIP" style="text-transform:uppercase; margin-bottom:0;">
-                    <button onclick="vibrar(40); canjearCupon();" style="width:100%; background:var(--grad-primary); color:white; border:none; padding:13px; border-radius:12px; font-weight:bold; cursor:pointer; font-size:1rem; box-shadow:var(--nm-btn); font-family:inherit;">Canjear Cupón</button>
+                    <button id="btn-canjear-cupon" onclick="vibrar(40); canjearCupon();" style="width:100%; background:var(--grad-primary); color:white; border:none; padding:13px; border-radius:12px; font-weight:bold; cursor:pointer; font-size:1rem; box-shadow:var(--nm-btn); font-family:inherit;">Canjear Cupón</button>
                 </div>
             </div>
             <button onclick="vibrar(40); cerrarSesion();" style="width:100%; padding:15px; background:linear-gradient(135deg, #b71c1c, #d32f2f); color:white; border:none; border-radius:14px; font-weight:bold; cursor:pointer; margin:0 auto; font-size:1.1rem; box-shadow:var(--nm-btn), 0 4px 14px rgba(244,67,54,0.2); font-family:inherit;">Cerrar Sesión 🚪</button>
@@ -1131,7 +1183,7 @@
 
     <div class="input-area">
         <div id="preview-adjunto"></div>
-        <input type="text" id="user-input" placeholder="Escribe tu consulta aquí...">
+        <input type="text" id="user-input" placeholder="Escribe tu consulta aquí..." autocomplete="off">
         <div class="input-controls">
             <div class="input-icons">
                 <button id="mic-toggle" onclick="vibrar(30); toggleMic()" style="background:none; border:none; font-size:1.8em; cursor:pointer; padding: 0; transition: 0.3s;">🎤</button>
@@ -1152,12 +1204,62 @@
         ? 'http://127.0.0.1:5000'
         : 'https://regina-valentina-938250627989.us-central1.run.app';
 
-    let voiceEnabled = false;
-    let premiumVoiceEnabled = true; // Journey está seleccionado por defecto
     let reginaVoice = null;
     let audioPremiumActual = null;
-    let dyslexiaEnabled = false;
     let lsmEnabled = false;
+
+    // ══════════════════════════════════════
+    // RED — POST JSON al backend
+    // ══════════════════════════════════════
+    // Valida response.ok: si el servidor responde con error lanza una excepción que lleva
+    // el status HTTP y el cuerpo ya interpretado (err.status / err.data) para avisar al usuario.
+    // opciones.timeoutMs corta la espera (AbortError) para que ningún botón se quede colgado;
+    // con 0 no hay límite. El resto de opciones se pasa tal cual a fetch (p. ej. keepalive).
+    async function postJSON(ruta, cuerpo, opciones = {}) {
+        const { timeoutMs = 45000, ...opcionesFetch } = opciones;
+        const control = new AbortController();
+        const reloj = timeoutMs > 0 ? setTimeout(() => control.abort(), timeoutMs) : null;
+        try {
+            const res = await fetch(`${API_URL}${ruta}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(cuerpo || {}),
+                signal: control.signal,
+                ...opcionesFetch
+            });
+            let data = null;
+            try {
+                data = await res.json();
+            } catch (errLectura) {
+                if (control.signal.aborted) throw errLectura;   // se agotó la espera a media respuesta
+                data = null;                                    // respuesta sin cuerpo JSON
+            }
+            if (!res.ok) {
+                const err = new Error((data && (data.error || data.response)) || `Error ${res.status} en ${ruta}`);
+                err.status = res.status;
+                err.data = data;
+                throw err;
+            }
+            return data || {};
+        } finally {
+            if (reloj) clearTimeout(reloj);
+        }
+    }
+
+    // Deshabilita un botón mientras dura una operación y devuelve la función que lo restaura.
+    // Con textoTemporal además cambia su etiqueta (p. ej. "Entrando...").
+    function ponerCargando(btn, textoTemporal) {
+        if (!btn) return () => {};
+        const original = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('btn-cargando');
+        if (textoTemporal) btn.innerHTML = textoTemporal;
+        return () => {
+            btn.disabled = false;
+            btn.classList.remove('btn-cargando');
+            if (textoTemporal) btn.innerHTML = original;
+        };
+    }
 
     function vibrar(patron) {
         if (navigator && navigator.vibrate) navigator.vibrate(patron);
@@ -1289,8 +1391,36 @@
         const btn = document.getElementById('btn-racha');
         if (btn && racha >= 2) btn.classList.add('streak-activa');
 
+        // La racha subió hoy: queda un bono por reclamar al servidor (ver reclamarBonoRacha)
         if (rachaSubio && racha >= 2) {
-            setTimeout(() => celebrarRacha(racha), 900);
+            localStorage.setItem('regina_racha_pendiente', hoy);
+        }
+    }
+
+    // Bono real de racha: el servidor abona los +5 pts (una sola vez por día) y devuelve los
+    // puntos ya actualizados, así que el bono no se pierde con la siguiente respuesta del chat.
+    // Se llama cuando la sesión ya está sincronizada con el backend.
+    let reclamandoRacha = false;
+    async function reclamarBonoRacha() {
+        const pendiente = localStorage.getItem('regina_racha_pendiente');
+        if (!pendiente || reclamandoRacha) return;
+        if (pendiente !== new Date().toDateString()) {   // quedó de un día anterior: ya no aplica
+            localStorage.removeItem('regina_racha_pendiente');
+            return;
+        }
+        const userId = getUserId();
+        if (!userId) return;
+        reclamandoRacha = true;
+        try {
+            const data = await postJSON('/reclamar_racha', { user_id: userId });
+            localStorage.removeItem('regina_racha_pendiente');
+            if (data.puntos) actualizarInsigniasVisuales(data.puntos);
+            if (data.otorgado) celebrarRacha(parseInt(localStorage.getItem('regina_streak') || 0), data.bono);
+        } catch (err) {
+            // El bono sigue pendiente: se vuelve a intentar en la próxima sincronización de sesión
+            console.warn('[Racha] No se pudo reclamar el bono diario:', err);
+        } finally {
+            reclamandoRacha = false;
         }
     }
 
@@ -1300,21 +1430,12 @@
         mostrarNotificacion(`🔥 ¡Llevas <strong>${racha}</strong> día(s) seguidos con Regina! ¡Sigue así!`, color, 4000);
     }
 
-    function celebrarRacha(rachaNum) {
+    // Celebración visual del bono de racha. Los puntos ya los abonó el servidor al trofeo
+    // "Socio Supremo" y llegaron sincronizados (ver reclamarBonoRacha).
+    function celebrarRacha(rachaNum, bono) {
         vibrar([50, 80, 50, 80, 50, 150, 100, 350]);
 
-        // +5 pts al trofeo "Socio Supremo" por la dedicación diaria
-        const ptsActuales = parseInt(localStorage.getItem('regina_pts_socio') || 0);
-        const ptsNuevos = Math.min(ptsActuales + 5, 100);
-        localStorage.setItem('regina_pts_socio', ptsNuevos);
-
-        // Detectar si se ganó una insignia nueva
-        const insigniasAntes = parseInt(localStorage.getItem('regina_total_insignias') || 0);
-        const insigniasAhora = contarInsignias();
-        localStorage.setItem('regina_total_insignias', insigniasAhora);
-        if (insigniasAhora > insigniasAntes) { celebrarInsigniaNueva(); }
-
-        mostrarNotificacion(`🔥 ¡<strong>${rachaNum}</strong> días seguidos! +5 pts en Vitrina 🏆`, '#ff5722', 5000);
+        mostrarNotificacion(`🔥 ¡<strong>${rachaNum}</strong> días seguidos! +${bono || 5} pts en Vitrina 🏆`, '#ff5722', 5000);
 
         const btn = document.getElementById('btn-racha');
         if (btn) {
@@ -1345,17 +1466,18 @@
     // ══════════════════════════════════════
     // INTENTOS — GAMIFICACION HOOK
     // ══════════════════════════════════════
-    let intentosRestantes = 3;
+    const INTENTOS_GRATIS = 3;   // mensajes de prueba que se muestran; el límite real lo aplica el servidor
+    let intentosRestantes = INTENTOS_GRATIS;
 
     function inicializarIntentos() {
-        if (localStorage.getItem('regina_is_director') === 'true') {
+        const esVip = localStorage.getItem('regina_is_director') === 'true' || localStorage.getItem('regina_is_premium') === 'true';
+        if (esVip) {
             resetearIntentosVIP();
             return;
         }
-        const guardado = localStorage.getItem('regina_intentos_restantes');
-        if (guardado !== null) {
-            intentosRestantes = parseInt(guardado);
-        }
+        const guardado = parseInt(localStorage.getItem('regina_intentos_restantes'), 10);
+        // 999 es la marca de VIP: si ya no lo es, se muestra el valor de prueba hasta que el servidor confirme
+        intentosRestantes = (Number.isNaN(guardado) || guardado >= 999) ? INTENTOS_GRATIS : guardado;
         renderizarIntentos();
     }
 
@@ -1400,6 +1522,99 @@
         localStorage.setItem('regina_intentos_restantes', 999);
     }
 
+    // Refleja en memoria y en la interfaz el estado de cuenta que devuelve el servidor
+    // (VIP, administrador, intentos y puntos). Solo toca los campos presentes en la respuesta,
+    // así sirve igual para el acceso, el chat, el canje de un cupón y el regreso de un pago.
+    function aplicarEstadoCuenta(datos, { celebrar = true } = {}) {
+        if (!datos) return;
+        if ('is_admin' in datos)    localStorage.setItem('regina_is_admin',    datos.is_admin    ? 'true' : 'false');
+        if ('is_director' in datos) localStorage.setItem('regina_is_director', datos.is_director ? 'true' : 'false');
+        if ('is_premium' in datos)  localStorage.setItem('regina_is_premium',  datos.is_premium  ? 'true' : 'false');
+
+        const esVip = localStorage.getItem('regina_is_premium') === 'true' || localStorage.getItem('regina_is_director') === 'true';
+        if (esVip || datos.intentos_restantes === null) {   // null = mensajes ilimitados según el servidor
+            resetearIntentosVIP();
+        } else if (typeof datos.intentos_restantes === 'number') {
+            intentosRestantes = datos.intentos_restantes;
+            localStorage.setItem('regina_intentos_restantes', intentosRestantes);
+            renderizarIntentos();
+        } else if (intentosRestantes >= 999) {
+            // Dejó de ser VIP y el servidor no informó cuántos intentos le quedan
+            intentosRestantes = 0;
+            localStorage.setItem('regina_intentos_restantes', 0);
+            renderizarIntentos();
+        }
+
+        if (datos.puntos) actualizarInsigniasVisuales(datos.puntos, celebrar);
+        renderizarMembresia();
+    }
+
+    // Otra pestaña cambió el estado de la cuenta (p. ej. la pestaña donde se completó el pago):
+    // esta se pone al día sola, sin recargar.
+    window.addEventListener('storage', function(e) {
+        if (!['regina_is_premium', 'regina_is_director', 'regina_intentos_restantes'].includes(e.key)) return;
+        inicializarIntentos();
+        renderizarMembresia();
+        if (localStorage.getItem('regina_is_premium') === 'true') {
+            const modalPago = document.getElementById('modal-premium');
+            if (modalPago) modalPago.remove();
+        }
+    });
+
+    // ══════════════════════════════════════
+    // MODAL DE PAGO VIP — plantilla única
+    // ══════════════════════════════════════
+    // La abren el botón de intentos (invitación voluntaria) y el aviso de cuota agotada del chat.
+    let linksPago = { day: null, month: null };
+
+    function mostrarModalPremium(links, cuotaAgotada) {
+        const old = document.getElementById('modal-premium');
+        if (old) old.remove();
+        linksPago = {
+            day:   (links && links.payment_link_day)   || null,
+            month: (links && links.payment_link_month) || null
+        };
+        const cab = cuotaAgotada
+            ? { icono: '🛑', estiloIcono: 'font-size:3.4em;margin-bottom:6px;filter:drop-shadow(0 0 20px rgba(255,87,34,0.5));', tamTitulo: '1.45em',
+                titulo: '¡Tiempo Fuera, Pariente!', subtitulo: 'Se agotaron los mensajes de prueba. Únete al rancho VIP.' }
+            : { icono: '💎', estiloIcono: 'font-size:3.8em;margin-bottom:6px;filter:drop-shadow(0 0 22px rgba(255,202,40,0.55));', tamTitulo: '1.55em',
+                titulo: 'Hazte Socio VIP 🤠', subtitulo: 'Desbloquea a Regina Valentina sin límites' };
+        const modalHtml = `
+        <div id="modal-premium" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:9999;display:flex;justify-content:center;align-items:center;">
+            <div style="padding:38px 30px 28px;border-radius:30px;max-width:92%;width:430px;text-align:center;background:linear-gradient(145deg,rgba(22,8,42,0.97),rgba(10,3,22,0.99));border:1px solid rgba(194,24,91,0.3);box-shadow:0 30px 70px rgba(0,0,0,0.75),0 0 90px rgba(194,24,91,0.12),inset 0 1px 0 rgba(255,255,255,0.07);position:relative;overflow:hidden;">
+                <div style="position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#6a1b9a,#d81b60,#ff8f00,#d81b60,#6a1b9a);border-radius:30px 30px 0 0;"></div>
+                <div style="position:absolute;top:-80px;right:-80px;width:220px;height:220px;background:radial-gradient(circle,rgba(194,24,91,0.07),transparent 70%);pointer-events:none;"></div>
+                <div style="position:absolute;bottom:-80px;left:-60px;width:200px;height:200px;background:radial-gradient(circle,rgba(106,27,154,0.07),transparent 70%);pointer-events:none;"></div>
+                <div style="${cab.estiloIcono}">${cab.icono}</div>
+                <h2 style="color:#fff;margin:0 0 5px 0;font-size:${cab.tamTitulo};font-weight:900;letter-spacing:-0.5px;">${cab.titulo}</h2>
+                <p style="color:rgba(255,255,255,0.5);margin:0 0 24px 0;font-size:0.88em;">${cab.subtitulo}</p>
+                <div style="background:linear-gradient(135deg,rgba(255,202,40,0.10),rgba(255,143,0,0.06));border:1px solid rgba(255,202,40,0.28);border-radius:18px;padding:16px 18px;margin-bottom:12px;box-shadow:0 4px 22px rgba(255,202,40,0.06);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                        <span style="color:#ffca28;font-weight:bold;font-size:1em;">🤠 Pase 24 Horas</span>
+                        <span style="background:rgba(255,202,40,0.18);color:#ffca28;padding:5px 12px;border-radius:20px;font-size:0.92em;border:1px solid rgba(255,202,40,0.28);font-weight:bold;">$39 MXN</span>
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                        <button onclick="pagarConMercadoPago('day')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,#009ee3,#007db8);color:#fff;border:none;border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;box-shadow:0 4px 14px rgba(0,158,227,0.3);">💳 Mercado Pago</button>
+                        <button onclick="pagarConStripe('day')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,rgba(99,91,255,0.25),rgba(99,91,255,0.12));color:rgba(255,255,255,0.55);border:1px solid rgba(99,91,255,0.3);border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;">💳 Tarjeta (Stripe)</button>
+                    </div>
+                </div>
+                <div style="background:linear-gradient(135deg,rgba(216,27,96,0.18),rgba(106,27,154,0.10));border:1px solid rgba(216,27,96,0.35);border-radius:18px;padding:16px 18px;margin-bottom:22px;box-shadow:0 4px 22px rgba(216,27,96,0.08);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                        <span style="color:#fff;font-weight:bold;font-size:1em;">💎 Mes VIP Ilimitado</span>
+                        <span style="background:rgba(216,27,96,0.28);color:#fff;padding:5px 12px;border-radius:20px;font-size:0.92em;border:1px solid rgba(216,27,96,0.38);font-weight:bold;">$99 MXN</span>
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                        <button onclick="pagarConMercadoPago('month')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,#009ee3,#007db8);color:#fff;border:none;border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;box-shadow:0 4px 14px rgba(0,158,227,0.3);">💳 Mercado Pago</button>
+                        <button onclick="pagarConStripe('month')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,rgba(99,91,255,0.25),rgba(99,91,255,0.12));color:rgba(255,255,255,0.55);border:1px solid rgba(99,91,255,0.3);border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;">💳 Tarjeta (Stripe)</button>
+                    </div>
+                </div>
+                <p style="margin:0 0 18px 0;color:rgba(255,255,255,0.35);font-size:0.76em;line-height:1.5;">✅ Pago seguro &nbsp;·&nbsp; ✅ Acceso inmediato &nbsp;·&nbsp; ✅ Sin suscripción forzada</p>
+                <button onclick="document.getElementById('modal-premium').remove()" style="background:none;border:none;color:rgba(255,255,255,0.28);cursor:pointer;font-size:0.82em;font-family:inherit;padding:6px 10px;border-radius:8px;">Cerrar por ahora</button>
+            </div>
+        </div>`;
+        document.body.insertAdjacentHTML('beforeend', modalHtml);
+    }
+
     async function abrirPaywallVoluntario() {
         if (localStorage.getItem('regina_is_director') === 'true') {
             mostrarNotificacion("🦅 Director: ¡Ya tienes acceso ilimitado!", '#ffca28', 3000);
@@ -1409,55 +1624,25 @@
             mostrarNotificacion("💎 ¡Ya eres Socio VIP! Acceso ilimitado activado.", '#4caf50', 3000);
             return;
         }
-        const old = document.getElementById('modal-premium');
-        if (old) old.remove();
+        const restaurar = ponerCargando(document.getElementById('btn-intentos'));
         try {
-            const res = await fetch(`${API_URL}/payment_links`, {
-                method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ user_id: getUserId() || 'guest' })
-            });
-            const data = await res.json();
-            const modalHtml = `
-            <div id="modal-premium" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:9999;display:flex;justify-content:center;align-items:center;">
-                <div style="padding:38px 30px 28px;border-radius:30px;max-width:92%;width:430px;text-align:center;background:linear-gradient(145deg,rgba(22,8,42,0.97),rgba(10,3,22,0.99));border:1px solid rgba(194,24,91,0.3);box-shadow:0 30px 70px rgba(0,0,0,0.75),0 0 90px rgba(194,24,91,0.12),inset 0 1px 0 rgba(255,255,255,0.07);position:relative;overflow:hidden;">
-                    <div style="position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#6a1b9a,#d81b60,#ff8f00,#d81b60,#6a1b9a);border-radius:30px 30px 0 0;"></div>
-                    <div style="position:absolute;top:-80px;right:-80px;width:220px;height:220px;background:radial-gradient(circle,rgba(194,24,91,0.07),transparent 70%);pointer-events:none;"></div>
-                    <div style="position:absolute;bottom:-80px;left:-60px;width:200px;height:200px;background:radial-gradient(circle,rgba(106,27,154,0.07),transparent 70%);pointer-events:none;"></div>
-                    <div style="font-size:3.8em;margin-bottom:6px;filter:drop-shadow(0 0 22px rgba(255,202,40,0.55));">💎</div>
-                    <h2 style="color:#fff;margin:0 0 5px 0;font-size:1.55em;font-weight:900;letter-spacing:-0.5px;">Hazte Socio VIP 🤠</h2>
-                    <p style="color:rgba(255,255,255,0.5);margin:0 0 24px 0;font-size:0.88em;">Desbloquea a Regina Valentina sin límites</p>
-                    <div style="background:linear-gradient(135deg,rgba(255,202,40,0.10),rgba(255,143,0,0.06));border:1px solid rgba(255,202,40,0.28);border-radius:18px;padding:16px 18px;margin-bottom:12px;box-shadow:0 4px 22px rgba(255,202,40,0.06);">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                            <span style="color:#ffca28;font-weight:bold;font-size:1em;">🤠 Pase 24 Horas</span>
-                            <span style="background:rgba(255,202,40,0.18);color:#ffca28;padding:5px 12px;border-radius:20px;font-size:0.92em;border:1px solid rgba(255,202,40,0.28);font-weight:bold;">$39 MXN</span>
-                        </div>
-                        <div style="display:flex;gap:8px;">
-                            <button onclick="pagarConMercadoPago('day', '${data.payment_link_day}')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,#009ee3,#007db8);color:#fff;border:none;border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;box-shadow:0 4px 14px rgba(0,158,227,0.3);">💳 Mercado Pago</button>
-                            <button onclick="pagarConStripe('day')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,rgba(99,91,255,0.25),rgba(99,91,255,0.12));color:rgba(255,255,255,0.55);border:1px solid rgba(99,91,255,0.3);border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;">💳 Tarjeta (Stripe)</button>
-                        </div>
-                    </div>
-                    <div style="background:linear-gradient(135deg,rgba(216,27,96,0.18),rgba(106,27,154,0.10));border:1px solid rgba(216,27,96,0.35);border-radius:18px;padding:16px 18px;margin-bottom:22px;box-shadow:0 4px 22px rgba(216,27,96,0.08);">
-                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                            <span style="color:#fff;font-weight:bold;font-size:1em;">💎 Mes VIP Ilimitado</span>
-                            <span style="background:rgba(216,27,96,0.28);color:#fff;padding:5px 12px;border-radius:20px;font-size:0.92em;border:1px solid rgba(216,27,96,0.38);font-weight:bold;">$99 MXN</span>
-                        </div>
-                        <div style="display:flex;gap:8px;">
-                            <button onclick="pagarConMercadoPago('month', '${data.payment_link_month}')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,#009ee3,#007db8);color:#fff;border:none;border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;box-shadow:0 4px 14px rgba(0,158,227,0.3);">💳 Mercado Pago</button>
-                            <button onclick="pagarConStripe('month')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,rgba(99,91,255,0.25),rgba(99,91,255,0.12));color:rgba(255,255,255,0.55);border:1px solid rgba(99,91,255,0.3);border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;">💳 Tarjeta (Stripe)</button>
-                        </div>
-                    </div>
-                    <p style="margin:0 0 18px 0;color:rgba(255,255,255,0.35);font-size:0.76em;line-height:1.5;">✅ Pago seguro &nbsp;·&nbsp; ✅ Acceso inmediato &nbsp;·&nbsp; ✅ Sin suscripción forzada</p>
-                    <button onclick="document.getElementById('modal-premium').remove()" style="background:none;border:none;color:rgba(255,255,255,0.28);cursor:pointer;font-size:0.82em;font-family:inherit;padding:6px 10px;border-radius:8px;">Cerrar por ahora</button>
-                </div>
-            </div>`;
-            document.body.insertAdjacentHTML('beforeend', modalHtml);
-        } catch(e) {
+            const links = await postJSON('/payment_links', { user_id: getUserId() || 'guest' });
+            mostrarModalPremium(links, false);
+        } catch (e) {
+            console.error('[Pago] No se pudieron cargar las opciones de pago:', e);
             mostrarNotificacion("🌐 Error al cargar opciones. ¡Intenta de nuevo!", '#f44336', 3000);
+        } finally {
+            restaurar();
         }
     }
 
-    function pagarConMercadoPago(plan, link) {
+    function pagarConMercadoPago(plan) {
         vibrar(40);
+        const link = linksPago[plan];
+        if (!link) {
+            mostrarNotificacion("🌐 No pude preparar el pago. Cierra esta ventana e inténtalo de nuevo.", '#f44336', 4000);
+            return;
+        }
         window.open(link, '_blank');
     }
 
@@ -1707,21 +1892,19 @@
                     `<p style="color:rgba(255,255,255,0.4);font-size:0.85em;text-align:center;padding:16px;">Inicia sesión para reclamar tu premio.</p>`;
                 return;
             }
-            const res = await fetch(`${API_URL}/generar_cupon_maestro`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user_id: userId })
-            });
-            const data = await res.json();
-            if (res.ok && data.cupon) {
+            const data = await postJSON('/generar_cupon_maestro', { user_id: userId });
+            if (data.cupon) {
                 mostrarGranPremio(data.cupon.codigo, data.cupon.expires_at);
             } else {
                 document.getElementById('gran-premio-section').innerHTML =
-                    `<p style="color:#f44336;font-size:0.85em;text-align:center;padding:16px;">${data.error || 'Premio no disponible aún.'}</p>`;
+                    `<p style="color:#f44336;font-size:0.85em;text-align:center;padding:16px;">Premio no disponible aún.</p>`;
             }
         } catch(e) {
-            document.getElementById('gran-premio-section').innerHTML =
-                `<p style="color:#f44336;font-size:0.85em;text-align:center;padding:16px;">Error al conectar con el servidor.</p>`;
+            // Con respuesta del servidor se muestra su motivo; sin ella, fue un problema de conexión
+            const motivo = (e.data && e.data.error) || (e.status ? 'Premio no disponible aún.' : 'Error al conectar con el servidor.');
+            const seccion = document.getElementById('gran-premio-section');
+            if (seccion) seccion.innerHTML =
+                `<p style="color:#f44336;font-size:0.85em;text-align:center;padding:16px;">${escaparHtml(motivo)}</p>`;
         }
     }
 
@@ -1917,20 +2100,25 @@
         }, 4500);
     }
 
-    function procesarMicroLogro(categoriaRaw, pts) {
-        const trofeo = trofeosConfig.find(t =>
-            t.nombre.toLowerCase().trim() === categoriaRaw.toLowerCase().trim()
-        );
-        if (!trofeo || !pts || pts < 1) return;
+    // Etiquetas de puntos que emite el modelo. El servidor ya las procesa y las retira del texto;
+    // estas expresiones solo cubren respuestas de un backend anterior, para que nunca se vean en el chat.
+    const RE_ETIQUETA_LOGRO = /\[LOGRO:\s*([^|\]]+)\|\s*PUNTOS:\s*(\d+)\s*\]/i;
+    const RE_ETIQUETAS_PUNTOS = /\[(?:LOGRO|PREMIO):[^\]]*\]/gi;
 
-        const key = 'regina_pts_' + trofeo.id;
-        const antes = parseInt(localStorage.getItem(key) || 0);
-        const despues = Math.min(100, antes + pts);
-        localStorage.setItem(key, despues);
+    function logroDesdeTexto(texto) {
+        const m = String(texto || '').match(RE_ETIQUETA_LOGRO);
+        return m ? { categoria: m[1].trim(), puntos: parseInt(m[2], 10) } : null;
+    }
 
-        const insigniasAntes = contarInsignias();
-        localStorage.setItem('regina_total_insignias', insigniasAntes);
-        if (despues >= 100 && antes < 100) { celebrarInsigniaNueva(); }
+    // Aviso visual de un micro-logro. Los puntos ya los sumó el servidor y llegan en la misma
+    // respuesta (puntos → actualizarInsigniasVisuales): aquí no se suma nada en local.
+    function celebrarMicroLogro(logro) {
+        const pts = parseInt(logro && logro.puntos, 10);
+        if (!pts || pts < 1) return;
+        const nombre = String(logro.categoria || '').toLowerCase().trim();
+        const trofeo = trofeosConfig.find(t => t.id === logro.id) ||
+                       trofeosConfig.find(t => t.nombre.toLowerCase().trim() === nombre);
+        if (!trofeo) return;
 
         const colorMap = {
             lider: '#4caf50', zen: '#2196f3', autocontrol: '#e53935',
@@ -1944,7 +2132,7 @@
         );
     }
 
-    function actualizarInsigniasVisuales(puntos) {
+    function actualizarInsigniasVisuales(puntos, celebrar = true) {
         if (!puntos) return;
         localStorage.setItem('regina_pts_lider', puntos.lider);
         localStorage.setItem('regina_pts_zen', puntos.zen);
@@ -1956,26 +2144,14 @@
         let insigniasViejas = parseInt(localStorage.getItem('regina_total_insignias') || 0);
         localStorage.setItem('regina_total_insignias', insigniasNuevas);
 
-        if (insigniasNuevas > insigniasViejas) { celebrarInsigniaNueva(); }
+        // Al abrir sesión solo se carga el estado: las insignias que ya tenía no se vuelven a festejar
+        if (celebrar && insigniasNuevas > insigniasViejas) { celebrarInsigniaNueva(); }
     }
 
     function silenciarAviso(texto) {
         let txt = texto;
         if(txt.includes("Aviso:")) { txt = txt.split("Aviso:")[0]; }
         return txt.replace(/[*_#]/g, '');
-    }
-
-    function toggleDyslexia() {
-        dyslexiaEnabled = !dyslexiaEnabled;
-        const body = document.body;
-        if (dyslexiaEnabled) {
-            if (lsmEnabled) toggleLSM();
-            body.classList.add('dyslexia-mode');
-            mostrarNotificacion("👓 Lectura cómoda habilitada", "#4caf50");
-        } else {
-            body.classList.remove('dyslexia-mode');
-            mostrarNotificacion("Lectura estándar restaurada", "var(--header-bg)");
-        }
     }
 
     function quitarAcentos(texto) { return texto.normalize("NFD").replace(/[̀-ͯ]/g, ""); }
@@ -2068,33 +2244,13 @@
         mostrarNotificacion('🔊 Leyendo... (Click en ⏹ para detener)', '#2196f3', 3500);
     }
 
+    // Único listener de cierre de pestaña: detiene la voz y guarda el resumen de la sesión
+    // (guardarResumenAlCerrar vive en el script de Firebase, más abajo)
     window.addEventListener('beforeunload', function() {
         window.speechSynthesis.cancel();
-        if (typeof audioPremiumActual !== 'undefined' && audioPremiumActual) audioPremiumActual.pause();
+        if (audioPremiumActual) audioPremiumActual.pause();
+        guardarResumenAlCerrar();
     });
-
-    function toggleLSM() {
-        lsmEnabled = !lsmEnabled;
-        const body = document.body;
-        const chatBox = document.getElementById('chat-box');
-        const messages = document.querySelectorAll('.message');
-
-        if (lsmEnabled) {
-            if (dyslexiaEnabled) toggleDyslexia();
-            body.classList.add('lsm-mode');
-            messages.forEach(msg => {
-                if (!msg.hasAttribute('data-original')) { msg.setAttribute('data-original', msg.innerHTML); }
-                msg.innerHTML = quitarAcentos(msg.innerHTML);
-            });
-            mostrarNotificacion("🤟 Modo Dactilología Activado", "#d81b60");
-            chatBox.scrollTop = chatBox.scrollHeight;
-        } else {
-            body.classList.remove('lsm-mode');
-            messages.forEach(msg => {
-                if (msg.hasAttribute('data-original')) { msg.innerHTML = msg.getAttribute('data-original'); }
-            });
-        }
-    }
 
     function mostrarNotificacion(texto, colorFondo = "#6a1b9a", tiempo = 4500) {
         const noti = document.createElement('div');
@@ -2136,7 +2292,7 @@
         if (micEnabled) recognition.stop(); else recognition.start();
     }
 
-    window.addEventListener('DOMContentLoaded', async () => {
+    window.addEventListener('DOMContentLoaded', () => {
         // Restaurar toggles de Ergonomía independientes (dark mode activo por defecto)
         ['dark', 'sepia', 'dyslexia', 'lsm', 'lupa', 'contraste'].forEach(function(modo) {
             var val = localStorage.getItem('regina_ergo_' + modo);
@@ -2151,64 +2307,49 @@
 
         inicializarRacha();
         inicializarIntentos();
+        iniciarControlDeAcceso();
+        procesarRegresoDePago();
+    });
 
-        const estaAutenticado = localStorage.getItem('regina_registrado') === 'true';
-
-        if (!estaAutenticado) {
-            // Bloquear chat hasta que el usuario inicie sesión
-            const inp = document.getElementById('user-input');
-            const btnEnv = document.querySelector('.btn-enviar');
-            if (inp) { inp.disabled = true; inp.style.opacity = '0.5'; inp.placeholder = 'Inicia sesión para chatear con Regina...'; }
-            if (btnEnv) { btnEnv.disabled = true; btnEnv.style.opacity = '0.5'; }
-
-            // Mostrar modal de acceso como puerta de entrada (sin botón de cerrar)
-            const closeBtn = document.getElementById('auth-modal-close');
-            if (closeBtn) closeBtn.style.display = 'none';
-            document.getElementById('auth-title').innerText = 'Acceso al Rancho 🤠';
-            document.getElementById('auth-inputs').style.display = 'block';
-            document.getElementById('logged-in-view').style.display = 'none';
-            document.getElementById('auth-error').innerText = '';
-            document.getElementById('auth-modal').style.display = 'flex';
-        } else {
-            const esPremium = localStorage.getItem('regina_is_premium') === 'true';
-            const esDirector = localStorage.getItem('regina_is_director') === 'true';
-            if (esPremium || esDirector) resetearIntentosVIP();
-            activarChat();
-        }
-
+    // Regreso del pago: Mercado Pago devuelve al usuario a la app con ?status=approved
+    async function procesarRegresoDePago() {
         const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('status') === 'approved') {
-            window.history.replaceState({}, document.title, window.location.pathname);
-            const chatBox = document.getElementById('chat-box');
-            const loading = document.getElementById('loading');
-            loading.style.display = 'block';
-            const response = await fetch(`${API_URL}/chat`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: "__PAGO_CONFIRMADO__", user_id: getUserId() })
-            });
-            const data = await response.json();
-            loading.style.display = 'none';
+        if (urlParams.get('status') !== 'approved') return;
+        window.history.replaceState({}, document.title, window.location.pathname);
+        const userId = getUserId();
+        if (!userId) return;   // sin sesión no hay cuenta que actualizar: ya está la compuerta de acceso
+
+        const chatBox = document.getElementById('chat-box');
+        const loading = document.getElementById('loading');
+        loading.style.display = 'block';
+        try {
+            let data = await postJSON('/chat', { message: "__PAGO_CONFIRMADO__", user_id: userId });
+            // El aviso de Mercado Pago al servidor puede tardar unos segundos en activar el VIP
+            for (let intento = 0; intento < 3 && data.is_premium === false; intento++) {
+                await new Promise(resolve => setTimeout(resolve, 2500));
+                data = await postJSON('/chat', { message: "__PAGO_CONFIRMADO__", user_id: userId });
+            }
+            if (getUserId() !== userId) return;   // la sesión cambió mientras se confirmaba el pago
+
+            // VIP, intentos y puntos quedan al día sin cerrar sesión ni recargar
+            aplicarEstadoCuenta(data);
             if (data.response) {
                 const newMsg = document.createElement("div");
                 newMsg.className = "message bot-message";
                 chatBox.appendChild(newMsg);
                 typeEffect(newMsg, data.response);
             }
-        }
-    });
-
-    function toggleTheme() {
-        const body = document.documentElement;
-        const currentTheme = body.getAttribute('data-theme');
-        if (currentTheme === 'dark') {
-            body.setAttribute('data-theme', 'sepia');
-            localStorage.setItem('regina_theme', 'sepia');
-        } else if (currentTheme === 'sepia') {
-            body.removeAttribute('data-theme');
-            localStorage.setItem('regina_theme', 'light');
-        } else {
-            body.setAttribute('data-theme', 'dark');
-            localStorage.setItem('regina_theme', 'dark');
+            if (data.is_premium) {
+                vibrar([50, 100, 50, 100]);
+                mostrarNotificacion("💎 ¡Membresía VIP activada! Mensajes ilimitados.", "#4caf50", 5000);
+            } else if (data.is_premium === false) {
+                mostrarAvisoChat("⏳ Tu pago se está acreditando. Si en un minuto no ves tu membresía VIP, recarga la página. 🐾");
+            }
+        } catch (err) {
+            console.error('[Pago] No se pudo confirmar el regreso del pago:', err);
+            mostrarAvisoChat("⚠️ No pude confirmar tu pago en este momento. Si ya se cobró, recarga la página en un minuto para ver tu membresía VIP. 🐾");
+        } finally {
+            loading.style.display = 'none';
         }
     }
 
@@ -2229,7 +2370,6 @@
         document.body.classList.toggle('large-text-mode', ergoState.lupa);
         document.body.classList.toggle('high-contrast-mode', ergoState.contraste);
         document.body.classList.toggle('lsm-mode', ergoState.lsm);
-        dyslexiaEnabled = ergoState.dyslexia;
         lsmEnabled = ergoState.lsm;
         // Dactilología: transformar/restaurar mensajes
         if (ergoState.lsm) {
@@ -2275,219 +2415,409 @@
         mostrarNotificacion(n[0] ? n[1] : n[2], n[0] ? n[3] : n[4]);
     }
 
-    function abrirMiCuenta() {
-        const modal = document.getElementById('auth-modal');
-        const titulo = document.getElementById('auth-title');
-        document.getElementById('auth-error').innerText = "";
-        if (localStorage.getItem('regina_registrado') === 'true') {
-            titulo.innerText = "Mi Cuenta";
-            document.getElementById('auth-inputs').style.display = 'none';
-            document.getElementById('logged-in-view').style.display = 'block';
-            const isAdmin    = localStorage.getItem('regina_is_admin')    === 'true';
-            const isDirector = localStorage.getItem('regina_is_director') === 'true';
-            const isPremium  = localStorage.getItem('regina_is_premium')  === 'true';
-            if (isAdmin || isDirector) { document.getElementById('btn-centro-mando').style.display = 'block'; }
-            else { document.getElementById('btn-centro-mando').style.display = 'none'; }
-            const badgeEl = document.getElementById('membership-badge-container');
-            if (badgeEl) {
-                if (isAdmin || isDirector || isPremium) {
-                    badgeEl.innerHTML = '<div class="membership-badge vip">💎 Membresía: VIP Premium ✨</div>';
-                } else {
-                    badgeEl.innerHTML = '<div class="membership-badge freemium">🐾 Membresía: Freemium &nbsp;<span style="font-size:0.85em;opacity:0.7;">— <a onclick="vibrar(30); document.getElementById(\'auth-modal\').style.display=\'none\'; setTimeout(abrirPaywallVoluntario, 150);" style="color:var(--accent-pink);cursor:pointer;text-decoration:underline;">¡Hazte VIP!</a></span></div>';
-                }
-            }
-            const vipTextEl = document.getElementById('vip-text-hacienda');
-            if (vipTextEl) {
-                vipTextEl.style.display = (isAdmin || isDirector || isPremium) ? '' : 'none';
-            }
-        } else {
-            titulo.innerText = "Acceso al Rancho 🤠";
-            document.getElementById('auth-inputs').style.display = 'block';
-            document.getElementById('logged-in-view').style.display = 'none';
-        }
-        modal.style.display = 'flex';
+    // ══════════════════════════════════════
+    // CUENTA Y ACCESO — sesión con Google obligatoria
+    // ══════════════════════════════════════
+    function getUserId() { return localStorage.getItem('regina_user_id'); }
+
+    function escaparHtml(texto) {
+        return String(texto == null ? '' : texto).replace(/[&<>"']/g, c => (
+            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+        ));
     }
 
-    function cerrarSesion() {
-        localStorage.removeItem('regina_registrado');
-        localStorage.removeItem('regina_user_id');
-        localStorage.removeItem('regina_total_insignias');
-        localStorage.removeItem('regina_is_premium');
-        localStorage.removeItem('regina_nombre');
-        localStorage.removeItem('regina_is_admin');
-        localStorage.removeItem('regina_is_director');
-        localStorage.removeItem('regina_session_summary');
-        if (typeof firebaseActivo !== 'undefined' && firebaseActivo && firebaseAuth) {
-            firebaseAuth.signOut().catch(e => console.warn('Firebase signOut:', e.message));
-        }
-        mostrarNotificacion("🚪 Sesión cerrada. ¡Nos vemos pronto!", "#f44336");
-        setTimeout(() => { window.location.reload(); }, 1200);
+    // Firebase Auth cargó y está inicializado (el script de Firebase va después de este)
+    function firebaseListo() {
+        return typeof firebaseActivo !== 'undefined' && firebaseActivo && !!firebaseAuth;
+    }
+
+    // ¿La cuenta de Firebase tiene vinculada una identidad de Google?
+    function tieneGoogle(u) {
+        return !!u && (u.providerData || []).some(p => p && p.providerId === 'google.com');
+    }
+
+    // Nombre, foto y correo de la sesión. En una cuenta anterior (correo o Facebook) vinculada
+    // después con Google, esos datos pueden venir solo en el proveedor de Google.
+    function perfilDeSesion(u) {
+        const google = (u.providerData || []).find(p => p && p.providerId === 'google.com') || {};
+        return {
+            nombre: u.displayName || google.displayName || 'Pariente',
+            foto:   u.photoURL || google.photoURL || '',
+            email:  u.email || google.email || ''
+        };
+    }
+
+    // Mensaje de estado bajo los botones de acceso: 'error' (por defecto), 'ok' o 'info'
+    function mostrarEstadoAcceso(texto, tipo) {
+        const el = document.getElementById('auth-error');
+        el.style.color = tipo === 'ok' ? '#4caf50' : tipo === 'info' ? 'rgba(240,230,255,0.75)' : '#f44336';
+        el.innerText = texto || '';
+    }
+
+    // Traduce un error de acceso (Firebase, red o backend) a un aviso claro para el usuario
+    function mensajeErrorAcceso(err, proveedor) {
+        const codigo = (err && err.code) || '';
+        const porCodigo = {
+            'auth/popup-closed-by-user':      'Se cerró la ventana antes de terminar. Inténtalo de nuevo cuando quieras.',
+            'auth/cancelled-popup-request':   'Se cerró la ventana antes de terminar. Inténtalo de nuevo cuando quieras.',
+            'auth/user-cancelled':            'Cancelaste el acceso. Inténtalo de nuevo cuando quieras.',
+            'auth/popup-blocked':             'Tu navegador bloqueó la ventana emergente. Permítela para este sitio e inténtalo de nuevo.',
+            'acceso/tiempo-agotado':          'La ventana de acceso no respondió. Inténtalo de nuevo.',
+            'auth/network-request-failed':    'No hay conexión con el servicio de acceso. Revisa tu internet e inténtalo de nuevo.',
+            'auth/too-many-requests':         'Demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.',
+            'auth/user-disabled':             'Esta cuenta está deshabilitada. Escríbenos a soporte@reginavalentina.com.',
+            'auth/invalid-email':             'El correo no tiene un formato válido.',
+            'auth/user-not-found':            'Correo o contraseña incorrectos.',
+            'auth/wrong-password':            'Correo o contraseña incorrectos.',
+            'auth/invalid-credential':        'Correo o contraseña incorrectos.',
+            'auth/invalid-login-credentials': 'Correo o contraseña incorrectos.',
+            'auth/missing-password':          'Escribe tu contraseña.',
+            'auth/email-already-in-use':      'Ese correo ya tiene una cuenta. Inicia sesión en lugar de crear una nueva.',
+            'auth/weak-password':             'La contraseña debe tener al menos 6 caracteres.',
+            'auth/account-exists-with-different-credential': 'Ese correo ya está registrado con otro método de acceso. Entra con Google.',
+            'auth/credential-already-in-use': 'Esa cuenta de Google ya pertenece a otro usuario del rancho. Toca "Usar otra cuenta" y entra directo con Google.',
+            'auth/unauthorized-domain':       'Este dominio no está autorizado para iniciar sesión. Avísanos a soporte@reginavalentina.com.',
+            'auth/operation-not-supported-in-this-environment': 'Este navegador no permite el acceso con ventana emergente. Abre la página en Chrome o Safari.'
+        };
+        if (porCodigo[codigo]) return '⚠️ ' + porCodigo[codigo];
+        if (err && err.status) return '⚠️ ' + ((err.data && err.data.error) || 'El servidor no pudo abrir tu sesión. Inténtalo de nuevo.');
+        if (err && err.name === 'AbortError') return '⚠️ El servidor tardó demasiado en responder. Inténtalo de nuevo.';
+        if (err instanceof TypeError) return '⚠️ No pude conectar con el servidor. Revisa tu internet e inténtalo de nuevo.';
+        return `⚠️ No se pudo completar el acceso${proveedor ? ' con ' + proveedor : ''}. Inténtalo de nuevo.`;
+    }
+
+    function bloquearChat(textoAyuda) {
+        const inp = document.getElementById('user-input');
+        const btnEnv = document.querySelector('.btn-enviar');
+        if (inp) { inp.disabled = true; inp.style.opacity = '0.5'; inp.placeholder = textoAyuda || 'Inicia sesión con Google para chatear con Regina...'; }
+        if (btnEnv) { btnEnv.disabled = true; btnEnv.style.opacity = '0.5'; }
     }
 
     function activarChat() {
         const inp = document.getElementById('user-input');
         const btnEnv = document.querySelector('.btn-enviar');
         const closeBtn = document.getElementById('auth-modal-close');
-        if (inp) { inp.disabled = false; inp.style.opacity = '1'; }
+        if (inp) { inp.disabled = false; inp.style.opacity = '1'; inp.placeholder = 'Escribe tu consulta aquí...'; }
         if (btnEnv) { btnEnv.disabled = false; btnEnv.style.opacity = '1'; }
-        if (closeBtn) closeBtn.style.display = 'block';
+        if (closeBtn) closeBtn.style.display = 'flex';
         actualizarPerfilUI();
+    }
+
+    const TEXTOS_COMPUERTA = {
+        entrar: {
+            titulo: 'Acceso al Rancho 🤠',
+            texto:  'Para platicar con Regina y usar la Red de Rescate, inicia sesión con tu cuenta de Google (Gmail). Es gratis y toma solo unos segundos. 🐾',
+            boton:  'Iniciar sesión con Google'
+        },
+        vincular: {
+            titulo: 'Un último paso 🤠',
+            texto:  'Tu cuenta está lista. Ahora el acceso al rancho es con Google: vincula tu cuenta de Google (Gmail) y conservas tus puntos y tu membresía. 🐾',
+            boton:  'Vincular mi cuenta de Google'
+        }
+    };
+
+    // Compuerta de acceso: el modal de bienvenida sin botón de cerrar y el chat bloqueado.
+    // modo 'vincular' = hay una sesión anterior (correo o Facebook) a la que solo le falta Google.
+    function mostrarCompuertaAcceso(modo) {
+        const textos = TEXTOS_COMPUERTA[modo === 'vincular' ? 'vincular' : 'entrar'];
+        // Con una sesión abierta que aún no da acceso se ofrece salir de ella ("Usar otra cuenta")
+        // en lugar de los accesos con correo o Facebook: así nunca hay un callejón sin salida.
+        const haySesion = firebaseListo() && !!firebaseAuth.currentUser;
+        bloquearChat();
+        const closeBtn = document.getElementById('auth-modal-close');
+        if (closeBtn) closeBtn.style.display = 'none';
+        document.getElementById('auth-title').innerText = textos.titulo;
+        document.getElementById('auth-bienvenida-texto').innerText = textos.texto;
+        document.getElementById('btn-auth-google-label').innerText = textos.boton;
+        document.getElementById('btn-auth-otra-cuenta').style.display = haySesion ? 'inline-block' : 'none';
+        document.getElementById('auth-legado').style.display = haySesion ? 'none' : '';
+        document.getElementById('auth-inputs').style.display = 'block';
+        document.getElementById('logged-in-view').style.display = 'none';
+        document.getElementById('auth-modal').style.display = 'flex';
+    }
+
+    // Insignia de membresía y acceso al Centro de Mando dentro de "Mi Cuenta"
+    function renderizarMembresia() {
+        const isAdmin    = localStorage.getItem('regina_is_admin')    === 'true';
+        const isDirector = localStorage.getItem('regina_is_director') === 'true';
+        const isPremium  = localStorage.getItem('regina_is_premium')  === 'true';
+        const esVip = isAdmin || isDirector || isPremium;
+
+        const btnMando = document.getElementById('btn-centro-mando');
+        if (btnMando) btnMando.style.display = (isAdmin || isDirector) ? 'block' : 'none';
+
+        const badgeEl = document.getElementById('membership-badge-container');
+        if (badgeEl) {
+            badgeEl.innerHTML = esVip
+                ? '<div class="membership-badge vip">💎 Membresía: VIP Premium ✨</div>'
+                : '<div class="membership-badge freemium">🐾 Membresía: Freemium &nbsp;<span style="font-size:0.85em;opacity:0.7;">— <a onclick="vibrar(30); document.getElementById(\'auth-modal\').style.display=\'none\'; setTimeout(abrirPaywallVoluntario, 150);" style="color:var(--accent-pink);cursor:pointer;text-decoration:underline;">¡Hazte VIP!</a></span></div>';
+        }
+        const vipTextEl = document.getElementById('vip-text-hacienda');
+        if (vipTextEl) vipTextEl.style.display = esVip ? '' : 'none';
+    }
+
+    function abrirMiCuenta() {
+        if (localStorage.getItem('regina_registrado') !== 'true') {
+            // Sin acceso todavía: se muestra la compuerta que corresponda a su sesión
+            const u = firebaseListo() ? firebaseAuth.currentUser : null;
+            mostrarCompuertaAcceso(u && !tieneGoogle(u) ? 'vincular' : 'entrar');
+            return;
+        }
+        mostrarEstadoAcceso('');
+        document.getElementById('auth-title').innerText = "Mi Cuenta";
+        document.getElementById('auth-inputs').style.display = 'none';
+        document.getElementById('logged-in-view').style.display = 'block';
+        renderizarMembresia();
+        document.getElementById('auth-modal').style.display = 'flex';
     }
 
     function actualizarPerfilUI(nombre, foto) {
         const n = nombre || localStorage.getItem('regina_nombre') || '';
         const f = foto || localStorage.getItem('regina_foto_url') || '';
-        if (!n) return;
         const sideTitle = document.querySelector('.side-menu-title');
+        const sideAvatar = document.querySelector('.side-menu-avatar');
         if (sideTitle) {
-            sideTitle.innerHTML = `${n}<br><small style="opacity:0.8; font-weight:normal; font-size:0.85em;">Miembro del Rancho 🤠</small>`;
+            sideTitle.innerHTML = n
+                ? `${escaparHtml(n)}<br><small style="opacity:0.8; font-weight:normal; font-size:0.85em;">Miembro del Rancho 🤠</small>`
+                : 'Regina Valentina<br><small>Experta en Mascotas</small>';
         }
-        if (f) {
-            const sideAvatar = document.querySelector('.side-menu-avatar');
-            if (sideAvatar) { sideAvatar.src = f; sideAvatar.style.border = '3px solid #ffca28'; }
+        if (sideAvatar) {
+            // Sin sesión (o sin foto) vuelve el retrato de Regina
+            const src = (n && f) ? f : 'ReginaValentinaRostro.png?v=2';
+            if (sideAvatar.getAttribute('src') !== src) sideAvatar.src = src;
+            sideAvatar.style.border = (n && f) ? '3px solid #ffca28' : '';
+        }
+    }
+
+    // Borra del dispositivo todo lo que pertenece a la cuenta (sesión, VIP, intentos, puntos y
+    // perfil) y devuelve la memoria y la interfaz a su estado de visitante.
+    function limpiarEstadoLocal() {
+        [
+            'regina_registrado', 'regina_user_id', 'regina_nombre', 'regina_foto_url',
+            'regina_is_premium', 'regina_is_admin', 'regina_is_director',
+            'regina_intentos_restantes', 'regina_total_insignias',
+            'regina_session_summary',  // clave de versiones anteriores: ya no se escribe, solo se limpia
+            'rescate_sesion_google'    // pista de sesión de la Red de Rescate (rescate.html)
+        ].forEach(clave => localStorage.removeItem(clave));
+        trofeosConfig.forEach(t => localStorage.removeItem('regina_pts_' + t.id));
+
+        intentosRestantes = INTENTOS_GRATIS;
+        renderizarIntentos();
+        renderizarMembresia();
+        actualizarPerfilUI();
+        limpiarAdjunto();
+    }
+
+    async function cerrarSesion() {
+        limpiarEstadoLocal();
+        try {
+            if (firebaseListo()) await firebaseAuth.signOut();
+        } catch (e) {
+            console.warn('[Acceso] Firebase signOut:', e);
+        }
+        mostrarNotificacion("🚪 Sesión cerrada. ¡Nos vemos pronto!", "#f44336");
+        setTimeout(() => { window.location.reload(); }, 1200);
+    }
+
+    // Registra o actualiza la sesión de Google en el backend y refleja el estado de la cuenta
+    // (VIP, administrador, intentos y puntos) en la app. Devuelve null si la sesión cambió
+    // mientras respondía el servidor.
+    async function sincronizarSesion(u) {
+        const perfil = perfilDeSesion(u);
+        const datos = await postJSON('/registro_google', { uid: u.uid, email: perfil.email, nombre: perfil.nombre });
+        const actual = firebaseAuth.currentUser;
+        if (!actual || actual.uid !== u.uid) return null;
+
+        localStorage.setItem('regina_user_id', u.uid);
+        localStorage.setItem('regina_registrado', 'true');
+        localStorage.setItem('regina_nombre', perfil.nombre);
+        if (perfil.foto) localStorage.setItem('regina_foto_url', perfil.foto);
+        else localStorage.removeItem('regina_foto_url');
+        aplicarEstadoCuenta(datos, { celebrar: false });
+        return datos;
+    }
+
+    // Única puerta de entrada: decide qué ve el usuario según su sesión de Firebase. La llaman el
+    // detector de sesión (al cargar la página o si la sesión cambia en otra pestaña) y los flujos
+    // de acceso al terminar. Devuelve true si el usuario queda dentro de la app.
+    async function resolverEstadoAcceso(u, { bienvenida = false } = {}) {
+        if (!u || !tieneGoogle(u)) {
+            limpiarEstadoLocal();
+            mostrarCompuertaAcceso(u ? 'vincular' : 'entrar');
+            return false;
+        }
+
+        // Sesión con Google. Quien ya había entrado en este dispositivo conserva lo que ve mientras
+        // responde el servidor; si es otra cuenta (o la primera vez) no hereda nada.
+        const yaEstabaDentro = localStorage.getItem('regina_registrado') === 'true' && getUserId() === u.uid;
+        if (!yaEstabaDentro) limpiarEstadoLocal();
+
+        let datos;
+        try {
+            datos = await sincronizarSesion(u);
+        } catch (err) {
+            if (yaEstabaDentro) {
+                // Sigue dentro: su estado se pondrá al día en la próxima sincronización
+                console.warn('[Acceso] No se pudo sincronizar la sesión con el servidor:', err);
+                return true;
+            }
+            mostrarCompuertaAcceso('entrar');
+            mostrarEstadoAcceso(mensajeErrorAcceso(err));
+            throw err;
+        }
+        if (!datos) return false;   // la sesión cambió: ya la atiende una resolución más reciente
+
+        // Si lo que estaba a la vista era la compuerta, se cierra; "Mi Cuenta" abierta no se toca
+        if (document.getElementById('auth-inputs').style.display !== 'none') {
+            document.getElementById('auth-modal').style.display = 'none';
+        }
+        mostrarEstadoAcceso('');
+        activarChat();
+        if (bienvenida) {
+            vibrar([50, 100, 50, 100]);
+            mostrarNotificacion(`✅ ¡Bienvenido/a, ${escaparHtml(perfilDeSesion(u).nombre)}! 🤠🐾`, "#4caf50");
+        }
+        setTimeout(reclamarBonoRacha, bienvenida ? 2500 : 900);
+        return true;
+    }
+
+    let flujoAccesoActivo = false;   // hay un flujo de acceso interactivo en curso; él resuelve el estado al terminar
+
+    function iniciarControlDeAcceso() {
+        if (!firebaseListo()) {
+            mostrarCompuertaAcceso('entrar');
+            mostrarEstadoAcceso('⚠️ No pude cargar el acceso con Google. Revisa tu conexión y recarga la página.');
+            return;
+        }
+        // La marca local solo evita que la compuerta parpadee a quien ya entró en este dispositivo:
+        // quien manda es la sesión de Firebase, que se comprueba enseguida.
+        if (localStorage.getItem('regina_registrado') === 'true') activarChat();
+        else bloquearChat('Comprobando tu sesión...');
+
+        // Si Firebase no contesta (almacenamiento bloqueado o red muy lenta), quien aún no ha
+        // entrado ve la compuerta de todos modos en lugar de quedarse en "Comprobando tu sesión...".
+        const guardia = setTimeout(() => {
+            if (localStorage.getItem('regina_registrado') !== 'true') mostrarCompuertaAcceso('entrar');
+        }, 8000);
+
+        firebaseAuth.onAuthStateChanged(u => {
+            clearTimeout(guardia);
+            if (flujoAccesoActivo) return;
+            resolverEstadoAcceso(u).catch(err => console.error('[Acceso] No se pudo abrir la sesión:', err));
+        });
+    }
+
+    // Rechaza si la promesa no termina a tiempo (una ventana emergente que nunca responde)
+    function conLimiteDeTiempo(promesa, ms) {
+        let reloj;
+        const limite = new Promise((_, rechazar) => {
+            reloj = setTimeout(() => rechazar(Object.assign(new Error('Tiempo de espera agotado'), { code: 'acceso/tiempo-agotado' })), ms);
+        });
+        return Promise.race([promesa, limite]).finally(() => clearTimeout(reloj));
+    }
+
+    // Ejecuta un flujo de acceso interactivo (correo, registro, Google o Facebook): marca el botón,
+    // obtiene la sesión de Firebase, resuelve el acceso y traduce cualquier error. El botón y el
+    // estado SIEMPRE se restauran, falle lo que falle.
+    async function ejecutarFlujoAcceso({ boton, textoCargando, estado, proveedor }, obtenerSesion) {
+        if (flujoAccesoActivo) return;
+        flujoAccesoActivo = true;
+        const restaurar = ponerCargando(boton, textoCargando);
+        mostrarEstadoAcceso(estado || '', 'info');
+        try {
+            const u = await obtenerSesion();
+            await resolverEstadoAcceso(u, { bienvenida: true });
+            mostrarEstadoAcceso('');
+        } catch (err) {
+            console.error(`[Acceso] Falló el acceso${proveedor ? ' con ' + proveedor : ''}:`, err);
+            vibrar([50, 50, 50]);
+            mostrarEstadoAcceso(mensajeErrorAcceso(err, proveedor));
+        } finally {
+            flujoAccesoActivo = false;
+            restaurar();
+        }
+    }
+
+    function ejecutarRegistro() {
+        if (!document.getElementById('auth-terminos').checked) { vibrar([50,50,50]); mostrarEstadoAcceso("⚠️ Acepte los Términos."); return; }
+        if (!firebaseListo()) { mostrarEstadoAcceso("⚠️ Error de configuración. Recarga la página."); return; }
+
+        const email = document.getElementById('auth-email').value.trim();
+        const password = document.getElementById('auth-password').value;
+        if (!email || !password) { vibrar([50,50,50]); mostrarEstadoAcceso("⚠️ Completa correo y contraseña."); return; }
+
+        return ejecutarFlujoAcceso(
+            { boton: document.getElementById('btn-auth-registro'), textoCargando: 'Registrando...' },
+            async () => (await firebaseAuth.createUserWithEmailAndPassword(email, password)).user
+        );
+    }
+
+    function ejecutarLogin() {
+        if (!firebaseListo()) { mostrarEstadoAcceso("⚠️ Error de configuración. Recarga la página."); return; }
+
+        const email = document.getElementById('auth-email').value.trim();
+        const password = document.getElementById('auth-password').value;
+        if (!email || !password) { vibrar([50,50,50]); mostrarEstadoAcceso("⚠️ Completa correo y contraseña."); return; }
+
+        return ejecutarFlujoAcceso(
+            { boton: document.getElementById('btn-auth-login'), textoCargando: 'Entrando...' },
+            async () => (await firebaseAuth.signInWithEmailAndPassword(email, password)).user
+        );
+    }
+
+    async function solicitarReset() {
+        if (!firebaseListo()) { mostrarEstadoAcceso("⚠️ Firebase no disponible."); return; }
+        const email = document.getElementById('auth-email').value.trim();
+        if (!email) { vibrar([50,50,50]); mostrarEstadoAcceso("⚠️ Escribe tu correo primero."); return; }
+
+        const restaurar = ponerCargando(document.getElementById('btn-auth-reset'), 'Enviando correo...');
+        mostrarEstadoAcceso('');
+        try {
+            await firebaseAuth.sendPasswordResetEmail(email);
+            mostrarEstadoAcceso("✅ Correo enviado. Revisa tu bandeja de entrada.", 'ok');
+            vibrar([50, 100, 50, 100]);
+        } catch (err) {
+            console.error('[Acceso] Falló la recuperación de contraseña:', err);
+            vibrar([50, 50, 50]);
+            mostrarEstadoAcceso(mensajeErrorAcceso(err));
+        } finally {
+            restaurar();
         }
     }
 
     async function canjearCupon() {
-        const codigo = document.getElementById('input-cupon').value;
-        if(!codigo) { vibrar([50, 50, 50]); return; }
-        const response = await fetch(`${API_URL}/canjear_codigo`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: getUserId(), codigo: codigo })
-        });
-        const data = await response.json();
-        if (response.ok) {
+        const input = document.getElementById('input-cupon');
+        const codigo = input.value.trim();
+        if (!codigo) { vibrar([50, 50, 50]); return; }
+
+        const restaurar = ponerCargando(document.getElementById('btn-canjear-cupon'), 'Canjeando...');
+        try {
+            const data = await postJSON('/canjear_codigo', { user_id: getUserId(), codigo: codigo });
+            // VIP, intentos y puntos quedan al día de inmediato, sin cerrar sesión
+            aplicarEstadoCuenta(data);
             vibrar([50, 100, 50, 100]);
-            mostrarNotificacion(data.message, "#4caf50", 5000);
-            document.getElementById('input-cupon').value = "";
-        } else { vibrar([50, 50, 50]); mostrarNotificacion(data.error, "#f44336", 4000); }
-    }
-
-    function obtenerDatosAuth() {
-        return {
-            email: document.getElementById('auth-email').value,
-            password: document.getElementById('auth-password').value,
-            user_id: localStorage.getItem('regina_user_id')
-        };
-    }
-
-    async function ejecutarRegistro() {
-        const terminos = document.getElementById('auth-terminos').checked;
-        const errorMsg = document.getElementById('auth-error');
-        if (!terminos) { vibrar([50,50,50]); errorMsg.innerText = "⚠️ Acepte los Términos."; return; }
-        if (!firebaseActivo) { errorMsg.innerText = "⚠️ Error de configuración. Recarga la página."; return; }
-
-        const email = document.getElementById('auth-email').value.trim();
-        const password = document.getElementById('auth-password').value;
-        if (!email || !password) { vibrar([50,50,50]); errorMsg.innerText = "⚠️ Completa correo y contraseña."; return; }
-
-        errorMsg.style.color = '#f44336';
-        errorMsg.innerText = "Registrando...";
-        const cred = await firebaseAuth.createUserWithEmailAndPassword(email, password);
-        const u = cred.user;
-
-        const regRes = await fetch(`${API_URL}/registro_google`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid: u.uid, email: u.email || '', nombre: '' })
-        });
-        const regData = await regRes.json();
-
-        if (!regRes.ok) {
-            await u.delete();
-            vibrar([50,50,50]);
-            errorMsg.innerText = regData.error || "Error al crear cuenta. Intenta de nuevo.";
-            return;
+            mostrarNotificacion(data.message || '🎉 Código canjeado.', "#4caf50", 5000);
+            input.value = "";
+        } catch (err) {
+            console.error('[Cupón] No se pudo canjear el código:', err);
+            vibrar([50, 50, 50]);
+            mostrarNotificacion((err.data && err.data.error) || '🌐 No pude canjear el código. Inténtalo de nuevo.', "#f44336", 4000);
+        } finally {
+            restaurar();
         }
-
-        vibrar([50, 100, 50, 100]);
-        localStorage.setItem('regina_registrado', 'true');
-        localStorage.setItem('regina_user_id', u.uid);
-        localStorage.setItem('regina_is_admin', regData.is_admin ? 'true' : 'false');
-        if (regData.is_director) { localStorage.setItem('regina_is_director', 'true'); resetearIntentosVIP(); }
-        if (regData.is_premium) { localStorage.setItem('regina_is_premium', 'true'); resetearIntentosVIP(); }
-        errorMsg.innerText = "";
-        document.getElementById('auth-modal').style.display = 'none';
-        activarChat();
-        mostrarNotificacion("✅ ¡Cuenta lista! Bienvenido/a al rancho 🤠", "#4caf50");
     }
 
-    async function ejecutarLogin() {
-        const errorMsg = document.getElementById('auth-error');
-        if (!firebaseActivo) { errorMsg.innerText = "⚠️ Error de configuración. Recarga la página."; return; }
-
-        const email = document.getElementById('auth-email').value.trim();
-        const password = document.getElementById('auth-password').value;
-        if (!email || !password) { vibrar([50,50,50]); errorMsg.innerText = "⚠️ Completa correo y contraseña."; return; }
-
-        errorMsg.style.color = '#f44336';
-        errorMsg.innerText = "Entrando...";
-        const cred = await firebaseAuth.signInWithEmailAndPassword(email, password);
-        const u = cred.user;
-
-        const syncRes = await fetch(`${API_URL}/registro_google`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid: u.uid, email: u.email || '', nombre: u.displayName || '' })
-        });
-        const syncData = await syncRes.json();
-
-        vibrar([50, 100, 50]);
-        localStorage.setItem('regina_registrado', 'true');
-        localStorage.setItem('regina_user_id', u.uid);
-        localStorage.setItem('regina_is_admin', syncData.is_admin ? 'true' : 'false');
-        if (syncData.is_director) { localStorage.setItem('regina_is_director', 'true'); resetearIntentosVIP(); }
-        if (syncData.is_premium) {
-            localStorage.setItem('regina_is_premium', 'true');
-            resetearIntentosVIP();
-        }
-        errorMsg.innerText = "";
-        document.getElementById('auth-modal').style.display = 'none';
-        activarChat();
-        mostrarNotificacion("✅ ¡Sesión iniciada! Bienvenido/a de regreso 🤠", "#4caf50");
-        if (syncData.puntos !== undefined) actualizarInsigniasVisuales(syncData.puntos);
-        await cargarResumenFirestore(u.uid);
-    }
-
-    async function solicitarReset() {
-        const errorMsg = document.getElementById('auth-error');
-        if (!firebaseActivo) { errorMsg.innerText = "⚠️ Firebase no disponible."; return; }
-        const email = document.getElementById('auth-email').value.trim();
-        if (!email) { vibrar([50,50,50]); errorMsg.style.color = '#f44336'; errorMsg.innerText = "⚠️ Escribe tu correo primero."; return; }
-        await firebaseAuth.sendPasswordResetEmail(email);
-        errorMsg.style.color = '#4caf50';
-        errorMsg.innerText = "✅ Correo enviado. Revisa tu bandeja de entrada.";
-        vibrar([50, 100, 50, 100]);
-    }
-
-    function getUserId() { return localStorage.getItem('regina_user_id'); }
-
-    let isMuted = false;
+    // ══════════════════════════════════════
+    // VOZ
+    // ══════════════════════════════════════
     function onMotorVozChange() {
         const sel = document.getElementById('sel-motor-voz');
         if (!sel) return;
-        premiumVoiceEnabled = sel.value === 'journey' || sel.value === 'neural2';
-        if (premiumVoiceEnabled) {
-            voiceEnabled = false;
-            isMuted = false;
+        if (sel.value === 'journey' || sel.value === 'neural2') {
             window.speechSynthesis.cancel();
             mostrarNotificacion('✨ Motor ' + sel.options[sel.selectedIndex].text + ' listo', '#ffca28', 2000);
         } else {
             mostrarNotificacion('🗣️ Voz nativa del navegador activada', '#2196f3', 2000);
-        }
-    }
-
-    function toggleVoice() {
-        vibrar(60);
-        if (!voiceEnabled) {
-            voiceEnabled = true;
-            isMuted = false;
-            premiumVoiceEnabled = false;
-            cargarVoces();
-            mostrarNotificacion("🤖 Voz robótica activada", "#2196f3");
-            hablar("Voz robótica activada.");
-        } else {
-            voiceEnabled = false;
-            window.speechSynthesis.cancel();
-            mostrarNotificacion("🤫 Silencio activado", "#9e9e9e");
         }
     }
 
@@ -2496,16 +2826,6 @@
         reginaVoice = voces.find(voz => voz.lang.includes('es-MX') && voz.name.includes('Mujer')) || voces.find(voz => voz.lang.includes('es-MX')) || voces.find(voz => voz.lang.includes('es'));
     }
     window.speechSynthesis.onvoiceschanged = cargarVoces;
-
-    function hablar(texto) {
-        if (!voiceEnabled) return;
-        window.speechSynthesis.cancel();
-        let textoLimpio = silenciarAviso(texto);
-        const utterance = new SpeechSynthesisUtterance(textoLimpio);
-        if (reginaVoice) utterance.voice = reginaVoice;
-        utterance.lang = 'es-MX'; utterance.rate = 1.05;
-        window.speechSynthesis.speak(utterance);
-    }
 
     function typeEffect(element, text) {
         const msgId = 'msg_' + Date.now();
@@ -2516,7 +2836,6 @@
         let textoAMostrar = lsmEnabled ? quitarAcentos(text) : text;
         element.innerHTML = textoAMostrar;
 
-        hablar(text);
         vibrar([50, 100, 50]);
 
         let copyBtn = `<button onclick="copiarConsejo('${msgId}')" style="background:var(--bg-body); border:1px solid var(--header-bg); color:var(--text-main); border-radius:15px; padding:6px 14px; cursor:pointer; font-size:1rem; font-weight:bold;">📋 Copiar</button>`;
@@ -2542,7 +2861,8 @@
 
         const audioCtrl = document.createElement('div');
         audioCtrl.className = 'msg-audio-controls';
-        audioCtrl.innerHTML = `<button class="msg-audio-btn" id="audio-btn-${msgId}" onclick="toggleAudioMensaje('${msgId}')" title="Escuchar / Detener"><i class="fa-solid fa-volume-high"></i></button>`;
+        // Sin onclick en línea: el clic lo atiende el listener delegado de .msg-audio-btn (un solo disparo)
+        audioCtrl.innerHTML = `<button class="msg-audio-btn" id="audio-btn-${msgId}" title="Escuchar / Detener"><i class="fa-solid fa-volume-high"></i></button>`;
         element.appendChild(audioCtrl);
 
         element.classList.add('msg-fade-in');
@@ -2563,16 +2883,14 @@
     }
 
     async function ilustrarManual(msgId) {
-        const btn = document.getElementById('btn-ilustrar-' + msgId);
-        if (btn) { btn.innerText = '⏳ Ilustrando...'; btn.disabled = true; }
         const el = document.getElementById(msgId);
-        const texto = (el.getAttribute('data-puretext') || el.innerText.split('📋')[0].trim()).substring(0, 200);
-        const res = await fetch(`${API_URL}/ilustrar`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ texto })
-        });
-        const data = await res.json();
-        if (data.imagen_b64) {
+        if (!el) return;
+        const btn = document.getElementById('btn-ilustrar-' + msgId);
+        const restaurar = ponerCargando(btn, '⏳ Ilustrando...');
+        try {
+            const texto = (el.getAttribute('data-puretext') || el.innerText.split('📋')[0].trim()).substring(0, 200);
+            const data = await postJSON('/ilustrar', { texto }, { timeoutMs: 60000 });
+            if (!data.imagen_b64) throw new Error('El servidor no devolvió la imagen');
             const img = document.createElement('img');
             img.src = 'data:image/jpeg;base64,' + data.imagen_b64;
             img.style.cssText = 'width:100%; border-radius:10px; margin-top:12px; border:2px solid #6a1b9a;';
@@ -2580,6 +2898,12 @@
             el.appendChild(img);
             if (btn) btn.style.display = 'none';
             vibrar([50, 100]);
+        } catch (err) {
+            console.error('[Ilustrar] No se pudo ilustrar el manual:', err);
+            vibrar([50, 50, 50]);
+            mostrarNotificacion((err.data && err.data.error) || '🎨 No pude ilustrar el manual en este momento. Inténtalo de nuevo.', '#f44336', 4000);
+        } finally {
+            restaurar();   // si falló, el botón vuelve a quedar disponible para reintentar
         }
     }
 
@@ -2641,99 +2965,56 @@
 
         let data;
         try {
-            const response = await fetch(`${API_URL}/chat`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: message, user_id: userId, premium_voice: premiumVoiceFlag, imagen_b64: imagenChatBase64, motor_voz: motorVoz, cerebro_llm: (document.getElementById('sel-cerebro-llm') || {value:'gemini'}).value })
-            });
-            data = await response.json();
+            data = await postJSON('/chat', {
+                message: message,
+                user_id: userId,
+                premium_voice: premiumVoiceFlag,
+                imagen_b64: imagenChatBase64,
+                motor_voz: motorVoz,
+                cerebro_llm: (document.getElementById('sel-cerebro-llm') || {value:'gemini'}).value
+            }, { timeoutMs: 130000 });   // el modelo y la voz pueden tardar; el servidor corta a los 120 s
         } catch (error) {
-            console.error('Error en TTS Premium:', error);
+            // La petición falló o el servidor respondió con error: aviso amigable en el chat.
+            // El mensaje vuelve a la caja de texto (y la foto sigue adjunta) para reintentar con un toque.
+            console.error('[Chat] Falló la consulta a /chat:', error);
             loading.style.display = 'none';
-            imagenChatBase64 = null;
-            document.getElementById('input-foto-chat').value = '';
-            const prevErr = document.getElementById('preview-adjunto');
-            if (prevErr) { prevErr.style.display = 'none'; prevErr.innerHTML = ''; }
+            if (!input.value) input.value = message;
+            mostrarAvisoChat(mensajeErrorChat(error));
             return;
         }
 
-        imagenChatBase64 = null;
-        document.getElementById('input-foto-chat').value = '';
-        const prevOk = document.getElementById('preview-adjunto');
-        if (prevOk) { prevOk.style.display = 'none'; prevOk.innerHTML = ''; }
+        limpiarAdjunto();
         loading.style.display = 'none';
 
         if (data.status === 'quota_exceeded') {
             vibrar([50, 100, 50, 100, 50]);
-            intentosRestantes = 0;
-            renderizarIntentos();
-            if (!localStorage.getItem('regina_registrado')) {
-                document.getElementById('auth-modal').style.display = 'flex';
-            } else {
-                const modalHtml = `
-                <div id="modal-premium" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:9999;display:flex;justify-content:center;align-items:center;">
-                    <div style="padding:38px 30px 28px;border-radius:30px;max-width:92%;width:430px;text-align:center;background:linear-gradient(145deg,rgba(22,8,42,0.97),rgba(10,3,22,0.99));border:1px solid rgba(194,24,91,0.3);box-shadow:0 30px 70px rgba(0,0,0,0.75),0 0 90px rgba(194,24,91,0.12),inset 0 1px 0 rgba(255,255,255,0.07);position:relative;overflow:hidden;">
-                        <div style="position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#6a1b9a,#d81b60,#ff8f00,#d81b60,#6a1b9a);border-radius:30px 30px 0 0;"></div>
-                        <div style="position:absolute;top:-80px;right:-80px;width:220px;height:220px;background:radial-gradient(circle,rgba(194,24,91,0.07),transparent 70%);pointer-events:none;"></div>
-                        <div style="position:absolute;bottom:-80px;left:-60px;width:200px;height:200px;background:radial-gradient(circle,rgba(106,27,154,0.07),transparent 70%);pointer-events:none;"></div>
-                        <div style="font-size:3.4em;margin-bottom:6px;filter:drop-shadow(0 0 20px rgba(255,87,34,0.5));">🛑</div>
-                        <h2 style="color:#fff;margin:0 0 5px 0;font-size:1.45em;font-weight:900;letter-spacing:-0.5px;">¡Tiempo Fuera, Pariente!</h2>
-                        <p style="color:rgba(255,255,255,0.5);margin:0 0 24px 0;font-size:0.88em;">Se agotaron los mensajes de prueba. Únete al rancho VIP.</p>
-                        <div style="background:linear-gradient(135deg,rgba(255,202,40,0.10),rgba(255,143,0,0.06));border:1px solid rgba(255,202,40,0.28);border-radius:18px;padding:16px 18px;margin-bottom:12px;box-shadow:0 4px 22px rgba(255,202,40,0.06);">
-                            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                                <span style="color:#ffca28;font-weight:bold;font-size:1em;">🤠 Pase 24 Horas</span>
-                                <span style="background:rgba(255,202,40,0.18);color:#ffca28;padding:5px 12px;border-radius:20px;font-size:0.92em;border:1px solid rgba(255,202,40,0.28);font-weight:bold;">$39 MXN</span>
-                            </div>
-                            <div style="display:flex;gap:8px;">
-                                <button onclick="pagarConMercadoPago('day', '${data.payment_link_day}')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,#009ee3,#007db8);color:#fff;border:none;border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;box-shadow:0 4px 14px rgba(0,158,227,0.3);">💳 Mercado Pago</button>
-                                <button onclick="pagarConStripe('day')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,rgba(99,91,255,0.25),rgba(99,91,255,0.12));color:rgba(255,255,255,0.55);border:1px solid rgba(99,91,255,0.3);border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;">💳 Tarjeta (Stripe)</button>
-                            </div>
-                        </div>
-                        <div style="background:linear-gradient(135deg,rgba(216,27,96,0.18),rgba(106,27,154,0.10));border:1px solid rgba(216,27,96,0.35);border-radius:18px;padding:16px 18px;margin-bottom:22px;box-shadow:0 4px 22px rgba(216,27,96,0.08);">
-                            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                                <span style="color:#fff;font-weight:bold;font-size:1em;">💎 Mes VIP Ilimitado</span>
-                                <span style="background:rgba(216,27,96,0.28);color:#fff;padding:5px 12px;border-radius:20px;font-size:0.92em;border:1px solid rgba(216,27,96,0.38);font-weight:bold;">$99 MXN</span>
-                            </div>
-                            <div style="display:flex;gap:8px;">
-                                <button onclick="pagarConMercadoPago('month', '${data.payment_link_month}')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,#009ee3,#007db8);color:#fff;border:none;border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;box-shadow:0 4px 14px rgba(0,158,227,0.3);">💳 Mercado Pago</button>
-                                <button onclick="pagarConStripe('month')" style="flex:1;padding:10px 6px;background:linear-gradient(135deg,rgba(99,91,255,0.25),rgba(99,91,255,0.12));color:rgba(255,255,255,0.55);border:1px solid rgba(99,91,255,0.3);border-radius:12px;font-weight:bold;cursor:pointer;font-size:0.8em;font-family:inherit;">💳 Tarjeta (Stripe)</button>
-                            </div>
-                        </div>
-                        <p style="margin:0 0 18px 0;color:rgba(255,255,255,0.35);font-size:0.76em;line-height:1.5;">✅ Pago seguro &nbsp;·&nbsp; ✅ Acceso inmediato &nbsp;·&nbsp; ✅ Sin suscripción forzada</p>
-                        <button onclick="document.getElementById('modal-premium').remove()" style="background:none;border:none;color:rgba(255,255,255,0.28);cursor:pointer;font-size:0.82em;font-family:inherit;padding:6px 10px;border-radius:8px;">Cerrar por ahora</button>
-                    </div>
-                </div>`;
-                document.body.insertAdjacentHTML('beforeend', modalHtml);
-            }
+            // El servidor manda: sin membresía activa y sin mensajes de prueba
+            aplicarEstadoCuenta({ is_premium: false, intentos_restantes: 0 });
+            mostrarModalPremium(data, true);
         } else if (data.response) {
-            decrementarIntentos();
-
-            // ── INTERCEPTOR GAMIFICACIÓN: extrae [LOGRO: ... | PUNTOS: X] antes de mostrar ──
-            const logroRegex = /\[LOGRO:\s*([^|\]]+)\|\s*PUNTOS:\s*(\d+)\s*\]/i;
-            const logroMatch = data.response.match(logroRegex);
-            const textoFinal = data.response.replace(logroRegex, '').replace(/\n{3,}/g, '\n\n').trim();
-            if (logroMatch) {
-                procesarMicroLogro(logroMatch[1].trim(), parseInt(logroMatch[2], 10));
+            if ('intentos_restantes' in data) {
+                aplicarEstadoCuenta(data);      // intentos, VIP y puntos tal como quedaron en el servidor
+            } else {
+                decrementarIntentos();          // backend anterior: no informa el estado de la cuenta
+                if (data.puntos) actualizarInsigniasVisuales(data.puntos);
             }
 
+            // Micro-logro: los puntos ya los sumó el servidor; aquí solo se celebra
+            const logro = data.logro !== undefined ? data.logro : logroDesdeTexto(data.response);
+            if (logro) celebrarMicroLogro(logro);
+
+            const textoFinal = data.response.replace(RE_ETIQUETAS_PUNTOS, '').replace(/\n{3,}/g, '\n\n').trim();
             const newMsg = document.createElement("div");
             newMsg.className = "message bot-message";
             chatBox.appendChild(newMsg);
             typeEffect(newMsg, textoFinal);
 
-            if (data.response.includes("Jefe Supremo detectado")) {
-                localStorage.setItem('regina_is_admin', 'true');
-                localStorage.setItem('regina_registrado', 'true');
-                setTimeout(() => { vibrar([50,100,50,100]); abrirMiCuenta(); }, 2000);
-            }
-
             if (data.audio) {
                 if (audioPremiumActual) audioPremiumActual.pause();
                 newMsg.setAttribute('data-audio', data.audio);
-                if (!isMuted) {
-                    audioPremiumActual = new Audio("data:audio/mp3;base64," + data.audio);
-                    audioPremiumActual.play().catch(err => console.error('[TTS] Error al reproducir:', err));
-                }
-            } else if (motorVoz === 'nativa' && !isMuted) {
+                audioPremiumActual = new Audio("data:audio/mp3;base64," + data.audio);
+                audioPremiumActual.play().catch(err => console.error('[TTS] Error al reproducir:', err));
+            } else if (motorVoz === 'nativa') {
                 window.speechSynthesis.cancel();
                 cargarVoces();
                 const utterance = new SpeechSynthesisUtterance(silenciarAviso(textoFinal));
@@ -2743,9 +3024,30 @@
             } else if (premiumVoiceFlag) {
                 console.warn('[TTS] premium_voice=true pero servidor no devolvió audio. Revise TTS_API_KEY en Cloud Run.');
             }
-
-            if (data.puntos !== undefined) { actualizarInsigniasVisuales(data.puntos); }
+        } else {
+            mostrarAvisoChat(mensajeErrorChat(null));
         }
+    }
+
+    // Aviso amigable para una consulta que no se pudo completar
+    function mensajeErrorChat(err) {
+        if (err && err.data && err.data.response) return err.data.response;   // texto amable que envía el servidor
+        if (err && err.name === 'AbortError') return '⚠️ Regina tardó demasiado en responder. Vuelve a intentarlo, por favor. 🐾';
+        if (err && !err.status) return '⚠️ No pude conectarme con el rancho. Revisa tu conexión a internet y vuelve a intentarlo. 🐾';
+        return '⚠️ Regina no pudo responder en este momento. Vuelve a intentarlo en un momentito. 🐾';
+    }
+
+    // Burbuja de aviso dentro del chat (errores de red o del servidor). No es un consejo de Regina:
+    // no lleva voz ni botones de copiar o calificar.
+    function mostrarAvisoChat(texto) {
+        const chatBox = document.getElementById('chat-box');
+        const aviso = document.createElement('div');
+        aviso.className = 'message bot-message aviso-message';
+        aviso.setAttribute('role', 'alert');
+        aviso.textContent = lsmEnabled ? quitarAcentos(texto) : texto;
+        chatBox.appendChild(aviso);
+        chatBox.scrollTop = chatBox.scrollHeight;
+        vibrar([50, 50, 50]);
     }
 
     document.getElementById("user-input").addEventListener("keypress", function(event) {
@@ -2775,12 +3077,16 @@
         }, 3500);
     }
 
-    function eliminarAdjunto() {
+    // Quita la foto adjunta de la memoria y de la vista previa
+    function limpiarAdjunto() {
         imagenChatBase64 = null;
         document.getElementById('input-foto-chat').value = '';
         const prev = document.getElementById('preview-adjunto');
-        prev.style.display = 'none';
-        prev.innerHTML = '';
+        if (prev) { prev.style.display = 'none'; prev.innerHTML = ''; }
+    }
+
+    function eliminarAdjunto() {
+        limpiarAdjunto();
         vibrar(30);
     }
 
@@ -2804,38 +3110,6 @@
             };
             reader.readAsDataURL(file);
         }
-    }
-
-    function toggleLupa() {
-        vibrar(60);
-        document.body.classList.toggle('large-text-mode');
-        mostrarNotificacion(document.body.classList.contains('large-text-mode') ? "🔍 Texto súper grande activado" : "Tamaño restaurado", "#4caf50");
-    }
-
-    function toggleContraste() {
-        vibrar(60);
-        document.body.classList.toggle('high-contrast-mode');
-        mostrarNotificacion(document.body.classList.contains('high-contrast-mode') ? "🌗 Alto contraste activado" : "Colores restaurados", "#4caf50");
-    }
-
-    function dispararEmergencia() {
-        const chatBox = document.getElementById('chat-box');
-        const emergMsg = document.createElement('div');
-        emergMsg.className = 'message user-message';
-        emergMsg.style.cssText = 'background:#d32f2f; color:white; font-weight:bold;';
-        emergMsg.textContent = '🧑‍⚕️ Consulta de Urgencia';
-        chatBox.appendChild(emergMsg);
-        const warningHTML = `¡ATENCIÓN! 🧑‍⚕️ No soy un médico veterinario, soy una IA experta en comportamiento.<br><br>Si tu mascota sufrió un accidente grave o presenta una condición crítica, <strong>ESTO REQUIERE ATENCIÓN PROFESIONAL INMEDIATA</strong>.<br><br>📍 <a href="https://www.google.com/maps/search/veterinaria+24+horas" target="_blank" style="color:#d32f2f; font-weight:900; text-decoration:underline;">Haz clic aquí para buscar veterinarias en Maps</a>.`;
-
-        const newMsg = document.createElement("div");
-        newMsg.className = "message bot-message";
-        newMsg.style.border = "2px solid #d32f2f";
-        newMsg.style.background = "rgba(211, 47, 47, 0.1)";
-        newMsg.innerHTML = warningHTML;
-        chatBox.appendChild(newMsg);
-
-        if (typeof hablar === "function") { hablar("Atención. Lleva a tu mascota a una clínica veterinaria inmediatamente."); }
-        chatBox.scrollTop = chatBox.scrollHeight;
     }
 
     function descargarHistorial() {
@@ -2882,19 +3156,25 @@
     }
 
     async function enviarSugerencia() {
-        const texto = document.getElementById('feedback-texto').value.trim();
+        const campo = document.getElementById('feedback-texto');
+        const texto = campo.value.trim();
         if (!texto) { vibrar([50,50,50]); return; }
-        const btnEnviar = document.getElementById('btn-enviar-sug');
-        btnEnviar.disabled = true; btnEnviar.innerText = 'Enviando...';
-        await fetch(`${API_URL}/feedback`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: getUserId(), mensaje: texto })
-        });
-        vibrar([50, 100, 200]);
-        mostrarNotificacion("✅ ¡Mensaje enviado! Gracias por tu aporte.", "#4caf50", 4000);
-        document.getElementById('feedback-texto').value = '';
-        document.getElementById('feedback-modal').style.display = 'none';
-        btnEnviar.disabled = false; btnEnviar.innerText = 'Enviar Mensaje 🚀';
+
+        const restaurar = ponerCargando(document.getElementById('btn-enviar-sug'), 'Enviando...');
+        try {
+            await postJSON('/feedback', { user_id: getUserId() || 'Anonimo', mensaje: texto });
+            vibrar([50, 100, 200]);
+            mostrarNotificacion("✅ ¡Mensaje enviado! Gracias por tu aporte.", "#4caf50", 4000);
+            campo.value = '';
+            document.getElementById('feedback-modal').style.display = 'none';
+        } catch (err) {
+            // El texto se conserva en el buzón para que pueda reintentar
+            console.error('[Buzón] No se pudo enviar la sugerencia:', err);
+            vibrar([50, 50, 50]);
+            mostrarNotificacion("🌐 No pude enviar tu mensaje. Inténtalo de nuevo en un momento.", "#f44336", 4000);
+        } finally {
+            restaurar();
+        }
     }
 </script>
 
@@ -2969,7 +3249,7 @@
                 <label for="sel-cerebro-llm" style="font-size:0.85em; font-weight:bold; color:var(--text-main); opacity:0.75; display:block; margin-bottom:6px; padding-left:4px;">🧠 Cerebro LLM</label>
                 <select id="sel-cerebro-llm" onchange="vibrar(20)" class="modal-select">
                     <option value="gemini">⚡ Gemini 2.5 Flash</option>
-                    <option value="claude">🤖 Anthropic Claude 3.5</option>
+                    <option value="claude">🤖 Claude Sonnet 4.6</option>
                 </select>
             </div>
 
@@ -3006,111 +3286,64 @@
     let firebaseAuth = null;
     let firestore = null;
 
-    if (FIREBASE_CONFIG.apiKey !== "TU_API_KEY_AQUI") {
-        firebase.initializeApp(FIREBASE_CONFIG);
-        firebaseAuth = firebase.auth();
-        firestore = firebase.firestore();
-        firebaseActivo = true;
-
-        firebaseAuth.onAuthStateChanged(user => {
-            if (user) {
-                if (user.photoURL) localStorage.setItem('regina_foto_url', user.photoURL);
-                if (user.displayName) localStorage.setItem('regina_nombre', user.displayName);
-                actualizarPerfilUI(user.displayName, user.photoURL);
-            }
-        });
-    }
-
-    async function signInWithGoogle() {
-        if (!firebaseActivo) {
-            mostrarNotificacion("⚙️ Firebase no configurado. Pide al Jefe Supremo las credenciales.", "#ff9800", 5000);
-            return;
-        }
-        const errorMsg = document.getElementById('auth-error');
-        errorMsg.innerText = "Conectando con Google...";
-        const provider = new firebase.auth.GoogleAuthProvider();
-        const result = await firebaseAuth.signInWithPopup(provider);
-        const u = result.user;
-
-        const regRes = await fetch(`${API_URL}/registro_google`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid: u.uid, email: u.email || '', nombre: u.displayName || 'Pariente' })
-        });
-        const regData = await regRes.json();
-
-        if (!regRes.ok) {
-            errorMsg.innerText = regData.error || "Error al registrar con Google.";
-            vibrar([50, 50, 50]);
-            return;
-        }
-
-        localStorage.setItem('regina_user_id', u.uid);
-        localStorage.setItem('regina_registrado', 'true');
-        localStorage.setItem('regina_nombre', u.displayName || 'Pariente');
-        if (u.photoURL) localStorage.setItem('regina_foto_url', u.photoURL);
-        if (regData.is_admin) localStorage.setItem('regina_is_admin', 'true');
-        if (regData.is_director) { localStorage.setItem('regina_is_director', 'true'); resetearIntentosVIP(); }
-        if (regData.is_premium) {
-            localStorage.setItem('regina_is_premium', 'true');
-            resetearIntentosVIP();
-        }
-
-        errorMsg.innerText = "";
-        document.getElementById('auth-modal').style.display = 'none';
-        activarChat();
-        actualizarPerfilUI(u.displayName, u.photoURL);
-        if (regData.puntos) actualizarInsigniasVisuales(regData.puntos);
-        vibrar([50, 100, 50, 100]);
-        mostrarNotificacion(`✅ ¡Bienvenido/a, ${u.displayName || 'Pariente'}! 🤠🐾`, "#4caf50");
-        await cargarResumenFirestore(u.uid);
-    }
-
-    async function signInWithFacebook() {
-        if (!firebaseActivo) {
-            mostrarNotificacion("⚙️ Firebase no configurado. Pide al Jefe Supremo las credenciales.", "#ff9800", 5000);
-            return;
-        }
-        const errorMsg = document.getElementById('auth-error');
-        errorMsg.innerText = "Conectando con Facebook...";
+    // Si el SDK no cargó (sin red o bloqueado), firebaseActivo queda en false y la compuerta de
+    // acceso lo avisa en lugar de romper el resto de la página.
+    if (typeof firebase !== 'undefined' && FIREBASE_CONFIG.apiKey !== "TU_API_KEY_AQUI") {
         try {
-            const provider = new firebase.auth.FacebookAuthProvider();
-            const result = await firebaseAuth.signInWithPopup(provider);
-            const u = result.user;
-
-            const regRes = await fetch(`${API_URL}/registro_google`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uid: u.uid, email: u.email || '', nombre: u.displayName || 'Pariente' })
-            });
-            const regData = await regRes.json();
-
-            if (!regRes.ok) {
-                errorMsg.innerText = regData.error || "Error al registrar con Facebook.";
-                vibrar([50, 50, 50]);
-                return;
-            }
-
-            localStorage.setItem('regina_user_id', u.uid);
-            localStorage.setItem('regina_registrado', 'true');
-            localStorage.setItem('regina_nombre', u.displayName || 'Pariente');
-            if (u.photoURL) localStorage.setItem('regina_foto_url', u.photoURL);
-            if (regData.is_admin) localStorage.setItem('regina_is_admin', 'true');
-            if (regData.is_director) { localStorage.setItem('regina_is_director', 'true'); resetearIntentosVIP(); }
-            if (regData.is_premium) { localStorage.setItem('regina_is_premium', 'true'); resetearIntentosVIP(); }
-
-            errorMsg.innerText = "";
-            document.getElementById('auth-modal').style.display = 'none';
-            activarChat();
-            actualizarPerfilUI(u.displayName, u.photoURL);
-            if (regData.puntos) actualizarInsigniasVisuales(regData.puntos);
-            vibrar([50, 100, 50, 100]);
-            mostrarNotificacion(`✅ ¡Bienvenido/a, ${u.displayName || 'Pariente'}! 🤠🐾`, "#4caf50");
-            await cargarResumenFirestore(u.uid);
+            firebase.initializeApp(FIREBASE_CONFIG);
+            firebaseAuth = firebase.auth();
+            firebaseActivo = true;
         } catch (err) {
-            errorMsg.innerText = err.message || "Error al conectar con Facebook.";
-            vibrar([50, 50, 50]);
+            console.error('[Firebase] No se pudo inicializar el acceso:', err);
         }
+        try {
+            firestore = firebase.firestore();
+        } catch (err) {
+            console.warn('[Firebase] Firestore no disponible:', err);
+        }
+    }
+    // El detector de sesión (onAuthStateChanged) se registra en iniciarControlDeAcceso(), en el
+    // script principal. La sesión de Firebase es la misma para el chat y para la Red de Rescate.
+
+    const LIMITE_VENTANA_ACCESO_MS = 180000;   // si la ventana emergente nunca responde, el botón se libera
+    const AVISO_SIN_FIREBASE = '⚠️ No pude cargar el acceso con Google. Revisa tu conexión y recarga la página.';
+
+    // Abre la ventana de Google y devuelve la sesión resultante. Si ya hay una sesión anterior
+    // (correo o Facebook) le VINCULA la cuenta de Google: conserva su usuario, puntos y membresía.
+    async function obtenerSesionGoogle() {
+        const actual = firebaseAuth.currentUser;
+        if (actual && tieneGoogle(actual)) return actual;   // ya entró con Google: solo falta sincronizar
+
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        if (!actual) return (await firebaseAuth.signInWithPopup(provider)).user;
+
+        try {
+            return (await actual.linkWithPopup(provider)).user;
+        } catch (err) {
+            // Esa cuenta de Google ya es un usuario del rancho: se entra con ella
+            const yaExiste = err && (err.code === 'auth/credential-already-in-use' || err.code === 'auth/email-already-in-use');
+            if (yaExiste && err.credential) return (await firebaseAuth.signInWithCredential(err.credential)).user;
+            throw err;
+        }
+    }
+
+    function signInWithGoogle() {
+        if (!firebaseActivo) { mostrarEstadoAcceso(AVISO_SIN_FIREBASE); return; }
+        return ejecutarFlujoAcceso(
+            { boton: document.getElementById('btn-auth-google'), estado: 'Conectando con Google...', proveedor: 'Google' },
+            () => conLimiteDeTiempo(obtenerSesionGoogle(), LIMITE_VENTANA_ACCESO_MS)
+        );
+    }
+
+    function signInWithFacebook() {
+        if (!firebaseActivo) { mostrarEstadoAcceso(AVISO_SIN_FIREBASE); return; }
+        return ejecutarFlujoAcceso(
+            { boton: document.getElementById('btn-auth-facebook'), estado: 'Conectando con Facebook...', proveedor: 'Facebook' },
+            async () => (await conLimiteDeTiempo(
+                firebaseAuth.signInWithPopup(new firebase.auth.FacebookAuthProvider()), LIMITE_VENTANA_ACCESO_MS
+            )).user
+        );
     }
 
     async function guardarResumenFirestore(userId, resumen) {
@@ -3124,29 +3357,14 @@
         });
     }
 
-    async function cargarResumenFirestore(userId) {
-        if (!firebaseActivo || !firestore || !userId) return null;
-        const doc = await firestore.collection('sesiones_regina').doc(userId).get();
-        if (doc.exists) {
-            const data = doc.data();
-            localStorage.setItem('regina_session_summary', JSON.stringify(data));
-            return data;
-        }
-        return null;
-    }
-
+    // Guarda el resumen de la sesión al cerrar la pestaña (lo llama el listener beforeunload del
+    // script principal). keepalive deja que la petición termine aunque la página ya se esté cerrando.
     async function guardarResumenAlCerrar() {
         const userId = getUserId();
         if (!userId) return;
-        const mensajes = document.querySelectorAll('.message');
-        if (mensajes.length <= 2) return;
-        const res = await fetch(`${API_URL}/guardar_resumen`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ user_id: userId })
-        });
-        if (res.ok) {
-            const data = await res.json();
+        if (document.querySelectorAll('.message').length <= 2) return;
+        try {
+            const data = await postJSON('/guardar_resumen', { user_id: userId }, { keepalive: true, timeoutMs: 0 });
             if (data.resumen && firebaseActivo) {
                 const partes = data.resumen.match(/Usuario: (.+?) \| Mascota: (.+?) llamado\/a (.+?) \| Recomendaciones anteriores: (.+)/);
                 if (partes) {
@@ -3156,10 +3374,10 @@
                     });
                 }
             }
+        } catch (err) {
+            console.warn('[Resumen] No se pudo guardar el resumen de la sesión:', err);
         }
     }
-
-    window.addEventListener('beforeunload', guardarResumenAlCerrar);
 </script>
 
 </body>

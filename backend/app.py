@@ -8,6 +8,7 @@ import requests
 import traceback
 import secrets
 import string
+import unicodedata
 import mercadopago
 import anthropic
 from flask import Flask, request, jsonify
@@ -15,14 +16,11 @@ from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime, timedelta
 import google.generativeai as genai
-from werkzeug.security import generate_password_hash, check_password_hash
 
 PROTO = "http" + "s://"
-PROTO_H = "htt" + "p://"
 
 URL_RANCHO = PROTO + "reginavalentina.com"
 URL_CLOUD = PROTO + "regina-valentina-938250627989.us-central1.run.app"
-URL_API_IP = PROTO_H + "ip-api.com/json/"
 URL_CHART = PROTO + "cdn.jsdelivr.net/npm/chart.js"
 URL_WA = PROTO + "api.whatsapp.com/send?text="
 URL_TTS = PROTO + "texttospeech.googleapis.com/v1/text:synthesize?key="
@@ -35,6 +33,7 @@ app = Flask(__name__)
 
 ALLOWED_ORIGINS = [
     "https://reginavalentina.com",
+    "https://www.reginavalentina.com",
     "http://localhost",
     "http://localhost:5000",
     "http://localhost:3000",
@@ -82,13 +81,14 @@ class User(db.Model):
     nombre = db.Column(db.String(50), nullable=True)
     pais = db.Column(db.String(100), default="Desconocido") 
     pago_real = db.Column(db.Boolean, default=False)
-    insignias = db.Column(db.Integer, default=0) 
     pts_lider = db.Column(db.Integer, default=0)
     pts_zen = db.Column(db.Integer, default=0)
     pts_autocontrol = db.Column(db.Integer, default=0)
     pts_atleta = db.Column(db.Integer, default=0)
     pts_socio = db.Column(db.Integer, default=0)
     session_summary = db.Column(db.Text, nullable=True)
+    # Última fecha (YYYY-MM-DD, hora del centro de México) en que se abonó el bono de racha diaria
+    racha_fecha = db.Column(db.String(10), nullable=True)
 
 class Feedback(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -125,12 +125,18 @@ with app.app_context():
             "ALTER TABLE promo_code ADD COLUMN tipo VARCHAR(50) DEFAULT 'estandar'",
             "ALTER TABLE promo_code ADD COLUMN owner_user_id VARCHAR(50)",
             "ALTER TABLE promo_code ADD COLUMN expires_at DATETIME",
+            "ALTER TABLE user ADD COLUMN racha_fecha VARCHAR(10)",
         ]:
             try:
                 _conn.execute(text(_col_sql))
                 _conn.commit()
             except Exception:
-                pass
+                # La columna ya existe: se descarta la transacción fallida para que la
+                # siguiente sentencia de la lista se ejecute sobre una conexión limpia.
+                try:
+                    _conn.rollback()
+                except Exception:
+                    pass
 
 INSTRUCCIONES_REGINA = """
 System Prompt: La Encantadora de Animales (Versión 32.0 - Bienestar Animal, Cruelty-Free y RPG)
@@ -250,16 +256,6 @@ def init_db():
     except Exception as e:
         return f"<h1>Error al crear DB: {str(e)}</h1>"
 
-@app.route('/admin/reinicio_fenix')
-def reinicio_fenix():
-    try:
-        with app.app_context():
-            db.drop_all()
-            db.create_all()
-        return "<h1 style='color:#6a1b9a;'>✨ PROTOCOLO FÉNIX V3 ACTIVADO:</h1><h2>La Base de Datos de Puntos ha renacido. Ya puedes regresar a chatear.</h2>"
-    except Exception as e:
-        return f"<h1>Error Crítico Fénix: {str(e)}</h1>"
-
 _mp_token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').replace('﻿', '').strip()
 sdk = mercadopago.SDK(_mp_token)
 
@@ -272,33 +268,43 @@ def get_user_points(user):
         'socio': getattr(user, 'pts_socio', 0) or 0
     }
 
-@app.route('/registro', methods=['POST'])
-def registro():
-    data = request.json
-    email = data.get('email')
-    password = data.get('password')
-    current_user_id = data.get('user_id') 
-    if not email or not password or not current_user_id: 
-        return jsonify({'error': 'Faltan datos'}), 400
-    if User.query.filter_by(email=email).first(): 
-        return jsonify({'error': 'El correo ya está registrado'}), 400
-    user = User.query.get(current_user_id)
-    if user:
-        user.email = email
-        user.password_hash = generate_password_hash(password)
-    else:
-        user = User(id=current_user_id, email=email, password_hash=generate_password_hash(password))
-        db.session.add(user)
-    db.session.commit()
-    return jsonify({'message': 'Registro exitoso', 'user_id': user.id})
+LIMITE_GRATIS = 3
+
+def intentos_restantes(user):
+    """Mensajes de prueba que le quedan al usuario (None = ilimitado: VIP o Director)."""
+    if user.is_premium or getattr(user, 'email', None) == DIRECTOR_EMAIL:
+        return None
+    return max(0, LIMITE_GRATIS - (user.message_count or 0))
+
+def expirar_premium_si_vencio(user):
+    """Apaga el VIP cuando ya pasó su fecha de vencimiento. Devuelve True si lo apagó."""
+    if user.is_premium and user.premium_until and datetime.utcnow() > user.premium_until:
+        user.is_premium = False
+        user.premium_until = None
+        user.message_count = LIMITE_GRATIS
+        return True
+    return False
+
+def crear_links_pago(user_id):
+    """Crea en Mercado Pago las preferencias del Pase 24h y del Mes VIP y devuelve sus dos links de pago."""
+    def _link(titulo, precio):
+        pref = {
+            "items": [{"title": titulo, "quantity": 1, "unit_price": precio, "currency_id": "MXN"}],
+            "external_reference": user_id,
+            "back_urls": {"success": f"{URL_RANCHO}?status=approved"},
+            "auto_return": "approved",
+            "notification_url": f"{URL_CLOUD}/webhook",
+        }
+        return sdk.preference().create(pref)["response"]["init_point"]
+    return _link("Pase 24h", 39.0), _link("Mes VIP", 99.0)
 
 @app.route('/registro_google', methods=['POST'])
 def registro_google():
     try:
-        data = request.json
-        uid = data.get('uid', '').strip()
-        email = data.get('email', '').strip()
-        nombre = (data.get('nombre', '') or '').strip() or None
+        data = request.get_json(silent=True) or {}
+        uid = (data.get('uid') or '').strip()
+        email = (data.get('email') or '').strip()
+        nombre = (data.get('nombre') or '').strip() or None
         if not uid:
             return jsonify({'error': 'UID de Firebase requerido'}), 400
         user = User.query.get(uid)
@@ -306,9 +312,10 @@ def registro_google():
             conflicto = User.query.filter_by(email=email).first() if email else None
             if conflicto:
                 if conflicto.password_hash:
-                    # Migrar cuenta del sistema antiguo (email+contraseña SQLite) al nuevo UID de Firebase
-                    user = User(
-                        id=uid,
+                    # Migrar cuenta del sistema antiguo (email+contraseña SQLite) al nuevo UID de Firebase.
+                    # El correo es UNIQUE: primero se copian los datos, se borra la fila antigua y se
+                    # hace flush; solo entonces se inserta la fila nueva con ese mismo correo.
+                    datos_migrados = dict(
                         email=conflicto.email,
                         nombre=nombre or conflicto.nombre,
                         is_premium=conflicto.is_premium,
@@ -317,7 +324,6 @@ def registro_google():
                         is_banned=conflicto.is_banned,
                         message_count=conflicto.message_count,
                         pago_real=conflicto.pago_real,
-                        insignias=conflicto.insignias,
                         pts_lider=conflicto.pts_lider,
                         pts_zen=conflicto.pts_zen,
                         pts_autocontrol=conflicto.pts_autocontrol,
@@ -325,10 +331,13 @@ def registro_google():
                         pts_socio=conflicto.pts_socio,
                         chat_history=conflicto.chat_history,
                         session_summary=conflicto.session_summary,
+                        racha_fecha=conflicto.racha_fecha,
                         pais=conflicto.pais,
                     )
-                    db.session.add(user)
                     db.session.delete(conflicto)
+                    db.session.flush()
+                    user = User(id=uid, **datos_migrados)
+                    db.session.add(user)
                 else:
                     return jsonify({'error': 'Este correo ya está vinculado a otra cuenta de Google.'}), 400
             else:
@@ -342,49 +351,40 @@ def registro_google():
         es_director = (user.email == DIRECTOR_EMAIL)
         if es_director and not user.is_admin:
             user.is_admin = True
+        expirar_premium_si_vencio(user)
         db.session.commit()
         return jsonify({
             'message': 'Bienvenido/a al rancho',
             'user_id': user.id,
-            'is_premium': user.is_premium,
-            'is_admin': user.is_admin,
+            'is_premium': bool(user.is_premium),
+            'is_admin': bool(user.is_admin),
             'is_director': es_director,
+            'intentos_restantes': intentos_restantes(user),
             'puntos': get_user_points(user)
         })
     except Exception as e:
+        db.session.rollback()
+        print(f"[REGISTRO_GOOGLE ERROR] {type(e).__name__}: {e}\n{traceback.format_exc()}")
         return jsonify({'error': 'Error interno. Intenta de nuevo.'}), 500
-
-@app.route('/login', methods=['POST'])
-def login():
-    try:
-        data = request.json
-        email = data.get('email')
-        password = data.get('password')
-        user = User.query.filter_by(email=email).first()
-        if user and user.password_hash and check_password_hash(user.password_hash, password):
-            if getattr(user, 'is_banned', False): return jsonify({'error': '🛑 Cuenta suspendida.'}), 403
-            es_director = (user.email == DIRECTOR_EMAIL)
-            if es_director and not user.is_admin:
-                user.is_admin = True
-                db.session.commit()
-            return jsonify({'message': 'Login exitoso', 'user_id': user.id, 'is_premium': user.is_premium, 'is_admin': user.is_admin, 'is_director': es_director, 'puntos': get_user_points(user)})
-        return jsonify({'error': 'Correo o contraseña incorrectos'}), 401
-    except Exception as e: return jsonify({'error': 'Error interno. Intenta de nuevo.'}), 500
 
 @app.route('/webhook', methods=['POST', 'GET'])
 def webhook():
     try:
-        data = request.json
-        if data and 'data' in data and 'id' in data['data']: payment_id = data['data']['id']
-        else: payment_id = request.args.get('data.id') or request.args.get('id')
+        # Mercado Pago avisa con cuerpo JSON ({"data": {"id": ...}}) o solo con query params (?data.id= / ?id=)
+        data = request.get_json(silent=True)
+        payment_id = None
+        if isinstance(data, dict) and isinstance(data.get('data'), dict):
+            payment_id = data['data'].get('id')
+        if not payment_id:
+            payment_id = request.values.get('data.id') or request.values.get('id')
         if payment_id:
             payment_info = sdk.payment().get(payment_id)
             if payment_info["status"] == 200:
                 payment = payment_info["response"]
                 if payment.get("status") == "approved":
                     user_id = payment.get("external_reference")
-                    monto = payment.get("transaction_amount") 
-                    user = User.query.get(user_id)
+                    monto = payment.get("transaction_amount")
+                    user = User.query.get(user_id) if user_id else None
                     if user:
                         user.is_premium = True
                         user.message_count = 0
@@ -392,7 +392,16 @@ def webhook():
                         elif monto == 99.0: user.premium_until = datetime.utcnow() + timedelta(days=30)
                         else: user.premium_until = datetime.utcnow() + timedelta(days=1)
                         db.session.commit()
-    except: pass
+                        print(f"[WEBHOOK OK] VIP activado: pago={payment_id} usuario={user_id} monto={monto}")
+                    else:
+                        print(f"[WEBHOOK WARN] Pago {payment_id} aprobado, pero el usuario '{user_id}' no existe en la base.")
+            else:
+                print(f"[WEBHOOK WARN] Mercado Pago respondió status={payment_info.get('status')} al consultar el pago {payment_id}.")
+        else:
+            print("[WEBHOOK WARN] Notificación recibida sin identificador de pago.")
+    except Exception as e:
+        db.session.rollback()
+        print(f"[WEBHOOK ERROR] {type(e).__name__}: {e}\n{traceback.format_exc()}")
     return jsonify({'status': 'recibido'}), 200
 
 @app.route('/eliminar_cuenta', methods=['POST'])
@@ -430,7 +439,14 @@ def canjear_codigo():
     cupon.usos_restantes -= 1
     if cupon.usos_restantes <= 0: cupon.activo = False
     db.session.commit()
-    return jsonify({'message': f'🎉 Código canjeado. +{cupon.dias_regalo} días VIP.'})
+    # Se devuelve el estado ya actualizado para que la interfaz se sincronice sin cerrar sesión
+    return jsonify({
+        'message': f'🎉 Código canjeado. +{cupon.dias_regalo} días VIP.',
+        'is_premium': bool(user.is_premium),
+        'premium_until': user.premium_until.isoformat() + 'Z' if user.premium_until else None,
+        'intentos_restantes': intentos_restantes(user),
+        'puntos': get_user_points(user)
+    })
 
 @app.route('/admin/crear_codigo', methods=['POST'])
 def admin_crear_codigo():
@@ -505,6 +521,53 @@ def generar_cupon_maestro():
             'expires_at': expires_at.isoformat() + 'Z'
         }
     })
+
+BONO_RACHA_PTS = 5
+
+def fecha_rancho():
+    """Fecha de hoy en la hora del centro de México (UTC-6 fijo: sin horario de verano desde 2022)."""
+    return (datetime.utcnow() - timedelta(hours=6)).strftime('%Y-%m-%d')
+
+@app.route('/reclamar_racha', methods=['POST'])
+def reclamar_racha():
+    """Bono de racha diaria: +5 pts reales a Socio Supremo, una sola vez por fecha (idempotente)."""
+    try:
+        data = request.get_json(silent=True) or {}
+        user_id = str(data.get('user_id') or '').strip()
+        if not user_id:
+            return jsonify({'error': 'Sin identificación.'}), 400
+
+        user = User.query.get(user_id)
+        if not user:
+            return jsonify({'error': 'Usuario no encontrado.'}), 404
+        if getattr(user, 'is_banned', False):
+            return jsonify({'error': '🛑 Cuenta suspendida.'}), 403
+
+        hoy = fecha_rancho()
+        # UPDATE condicional y atómico: solo abona si hoy todavía no se reclamó, aunque
+        # lleguen dos peticiones a la vez (dos pestañas, doble clic o un reintento de red).
+        filas = User.query.filter(
+            User.id == user_id,
+            db.or_(User.racha_fecha.is_(None), User.racha_fecha != hoy)
+        ).update({
+            User.racha_fecha: hoy,
+            User.pts_socio: db.func.coalesce(User.pts_socio, 0) + BONO_RACHA_PTS
+        }, synchronize_session=False)
+        db.session.commit()
+        db.session.refresh(user)
+
+        otorgado = (filas == 1)
+        return jsonify({
+            'otorgado': otorgado,
+            'ya_reclamado': not otorgado,
+            'bono': BONO_RACHA_PTS if otorgado else 0,
+            'fecha': hoy,
+            'puntos': get_user_points(user)
+        })
+    except Exception as e:
+        db.session.rollback()
+        print(f"[RACHA ERROR] {type(e).__name__}: {e}\n{traceback.format_exc()}")
+        return jsonify({'error': 'No se pudo registrar el bono de racha. Intenta más tarde.'}), 500
 
 @app.route('/admin/hacer_premium', methods=['POST'])
 def admin_hacer_premium():
@@ -645,27 +708,19 @@ def blog_post(slug):
 
 @app.route('/panel-robles')
 def panel_robles():
-    admin_id = request.args.get('admin_id')
-    admin_user = User.query.get(admin_id)
+    # Acceso estricto: exige un identificador de sesión que exista en la base y sea de un
+    # administrador. Si falta o es inválido el panel NO se abre (ya no hay respaldo automático).
+    admin_id = (request.args.get('admin_id') or '').strip()
+    admin_user = User.query.get(admin_id) if admin_id else None
 
-    # Auto-heal: director email always gets is_admin
+    # Auto-heal: el correo del Director conserva is_admin, pero solo sobre su propia sesión válida
     if admin_user and admin_user.email == DIRECTOR_EMAIL and not admin_user.is_admin:
         admin_user.is_admin = True
         db.session.commit()
 
-    # Fallback: if UID not in DB (ephemeral SQLite after restart), search by DIRECTOR_EMAIL
-    if not admin_user:
-        admin_user = User.query.filter_by(email=DIRECTOR_EMAIL).first()
-        if admin_user:
-            if not admin_user.is_admin:
-                admin_user.is_admin = True
-                db.session.commit()
-
     if not admin_user or not admin_user.is_admin:
         return "<h1 style='color:red;'>🛑 Denegado</h1>", 403
 
-    # Resolve admin_id to the actual DB record (important if fallback was used)
-    admin_id = admin_user.id
     usuarios = User.query.all()
     feedbacks = Feedback.query.order_by(Feedback.fecha.desc()).limit(20).all()
     cupones = PromoCode.query.order_by(PromoCode.id.desc()).all()
@@ -930,10 +985,37 @@ def panel_robles():
     html += "</table></div></div></body></html>"
     return html
 
+# ── Etiquetas de gamificación que emite el LLM al final de sus mensajes ──
+RE_LOGRO = re.compile(r'\[LOGRO:\s*([^|\]]+?)\s*\|\s*PUNTOS:\s*(\d+)\s*\]', re.IGNORECASE)
+RE_PREMIO = re.compile(r'\[PREMIO:\s*lider=(\d+),\s*zen=(\d+),\s*autocontrol=(\d+),\s*atleta=(\d+),\s*socio=(\d+)\s*\]', re.IGNORECASE)
+RE_ETIQUETAS_PUNTOS = re.compile(r'\[(?:LOGRO|PREMIO):[^\]]*\]', re.IGNORECASE)
+LOGRO_PTS_MAX = 5  # el Motor de Micro-Logros reparte de 1 a 5 puntos por mensaje
+
+# (palabra clave sin acentos, id de la habilidad, nombre oficial)
+LOGRO_CATEGORIAS = [
+    ('lider', 'lider', 'Líder de la Manada'),
+    ('zen', 'zen', 'Maestro Zen'),
+    ('autocontrol', 'autocontrol', 'Autocontrol'),
+    ('atleta', 'atleta', 'Atleta Perruno'),
+    ('socio', 'socio', 'Socio Supremo'),
+]
+
+def resolver_categoria_logro(nombre):
+    """Traduce la categoría que escribió el LLM a (id, nombre oficial), tolerando acentos y mayúsculas."""
+    plano = ''.join(c for c in unicodedata.normalize('NFD', nombre or '') if unicodedata.category(c) != 'Mn').lower()
+    for clave, cat_id, oficial in LOGRO_CATEGORIAS:
+        if clave in plano:
+            return cat_id, oficial
+    return None, None
+
+# Formatos y tamaño que acepta un bloque image de la API de Anthropic (base64)
+MIME_IMAGEN_CLAUDE = {'image/jpeg', 'image/png', 'image/gif', 'image/webp'}
+MAX_B64_IMAGEN_CLAUDE = 5 * 1024 * 1024
+
 @app.route('/chat', methods=['POST'])
 def chat():
     try:
-        data = request.json
+        data = request.get_json(silent=True) or {}
         user_message = data.get('message', '')
         user_id = data.get('user_id')
         if not user_message or not user_id: return jsonify({'error': 'Faltan datos'}), 400
@@ -946,54 +1028,47 @@ def chat():
 
         if getattr(user, 'is_banned', False): return jsonify({'response': "🛑 Acceso denegado. Usted ha sido vetado."})
 
-        if user.is_premium and user.premium_until and datetime.utcnow() > user.premium_until:
-            user.is_premium = False; user.premium_until = None; user.message_count = 3
+        if expirar_premium_si_vencio(user):
             db.session.commit()
 
         msg_lower = user_message.lower()
         nombre_usuario = user.nombre if getattr(user, 'nombre', None) else "Pariente"
 
-        if "comando robles admin" in msg_lower:
-            user.is_admin = True
-            user.is_premium = True
-            user.pago_real = True
-            db.session.commit()
+        if user_message == "__PAGO_CONFIRMADO__":
+            user.pago_real = True; db.session.commit()
             return jsonify({
-                'response': "🔐 ¡Jefe Supremo detectado! Protocolo de Administrador activado. Director, el Centro de Mando VIP ha sido desbloqueado. 🦅", 
+                'response': "¡Arre! 🤠 Ya me avisaron que pasó tu pago.",
+                'is_premium': bool(user.is_premium),
+                'intentos_restantes': intentos_restantes(user),
                 'puntos': get_user_points(user)
             })
 
-        if user_message == "__PAGO_CONFIRMADO__":
-            user.pago_real = True; db.session.commit()
-            return jsonify({'response': "¡Arre! 🤠 Ya me avisaron que pasó tu pago."})
-
-        if "ya pague pariente" in msg_lower or "soy socio vip" in msg_lower:
-            user.is_premium = True; user.pago_real = True; user.message_count = 0; db.session.commit()
-            return jsonify({'response': "¡Bienvenido Socio VIP! 💎 ¿Cuál es la emergencia hoy?"})
-        
-        LIMITE_GRATIS = 3
         es_director = (getattr(user, 'email', None) == DIRECTOR_EMAIL)
-        if not es_director and user.message_count >= LIMITE_GRATIS and not user.is_premium:
-            pref_day = {"items": [{"title": "Pase 24h", "quantity": 1, "unit_price": 39.0, "currency_id": "MXN"}], "external_reference": user.id, "back_urls": {"success": f"{URL_RANCHO}?status=approved"}, "auto_return": "approved", "notification_url": f"{URL_CLOUD}/webhook"}
-            link_day = sdk.preference().create(pref_day)["response"]["init_point"]
-            pref_month = {"items": [{"title": "Mes VIP", "quantity": 1, "unit_price": 99.0, "currency_id": "MXN"}], "external_reference": user.id, "back_urls": {"success": f"{URL_RANCHO}?status=approved"}, "auto_return": "approved", "notification_url": f"{URL_CLOUD}/webhook"}
-            link_month = sdk.preference().create(pref_month)["response"]["init_point"]
+        if not es_director and (user.message_count or 0) >= LIMITE_GRATIS and not user.is_premium:
+            link_day, link_month = crear_links_pago(user.id)
             return jsonify({'status': 'quota_exceeded', 'response': "Se acabaron los créditos de prueba. 🛑", 'payment_link_day': link_day, 'payment_link_month': link_month})
 
         estado_usuario = "[PREMIUM]" if user.is_premium else "[PRUEBA]"
-        
+
+        # ── Memoria: SIEMPRE se cargan los turnos recientes; el resumen de sesión se suma, no los reemplaza ──
         historial = []
-        texto_historial = "\n--- MEMORIA SINTRÓPICA ---\nPrimera sesión con este usuario.\n"
-        if getattr(user, 'session_summary', None):
-            texto_historial = f"\n--- MEMORIA SINTRÓPICA (Resumen sesión anterior) ---\n{user.session_summary}\n"
-        elif user.chat_history:
+        if user.chat_history:
             try:
-                historial = json.loads(user.chat_history)
-                if historial and len(historial) > 0:
-                    texto_historial = "\n--- MEMORIA RECIENTE ---\n"
-                    for msg in historial[-8:]:
-                        texto_historial += f"{msg['rol']}: {msg['texto'][:300]}\n"
-            except: pass
+                cargado = json.loads(user.chat_history)
+                if isinstance(cargado, list):
+                    historial = [m for m in cargado if isinstance(m, dict) and 'rol' in m and 'texto' in m]
+            except Exception as hist_err:
+                print(f"[CHAT] Historial ilegible de {user.id}: {type(hist_err).__name__}: {hist_err}")
+
+        texto_historial = ""
+        if getattr(user, 'session_summary', None):
+            texto_historial += f"\n--- MEMORIA SINTRÓPICA (Resumen sesión anterior) ---\n{user.session_summary}\n"
+        if historial:
+            texto_historial += "\n--- MEMORIA RECIENTE ---\n"
+            for msg in historial[-8:]:
+                texto_historial += f"{msg['rol']}: {str(msg['texto'])[:300]}\n"
+        if not texto_historial:
+            texto_historial = "\n--- MEMORIA SINTRÓPICA ---\nPrimera sesión con este usuario.\n"
 
         instrucciones_dinamicas = f"ESTADO: {estado_usuario}\nNOMBRE: {nombre_usuario}\n"
         instrucciones_dinamicas += texto_historial
@@ -1001,44 +1076,77 @@ def chat():
         if "analízame" in msg_lower or "analizame" in msg_lower or "diagnóstico" in msg_lower:
             instrucciones_dinamicas += "\n🚨 ACTIVANDO PROTOCOLO DE DIAGNÓSTICO: Ignora el saludo estándar. Pasa directo a evaluarlo en las 5 habilidades, encuentra su punto débil y entrégale consejos cálidos. PREMIA su disposición a aprender con un tag de LOGRO. PROHIBIDO asignar tareas.\n"
 
+        # ── Foto adjunta: se decodifica una sola vez y se prepara para cada cerebro ──
         imagen_b64 = data.get('imagen_b64')
-        if imagen_b64: instrucciones_dinamicas += "\n👁️ FOTO ADJUNTA: Analízala a detalle.\n"
+        imagen_gemini = None   # parte inline para Gemini
+        imagen_claude = None   # bloque image para la API de Anthropic
+        if imagen_b64 and isinstance(imagen_b64, str):
+            try:
+                mime_type = "image/jpeg"
+                if imagen_b64.startswith('data:'):
+                    encabezado, imagen_b64 = imagen_b64.split(',', 1)
+                    mime_type = encabezado.split(';')[0].split(':')[1].strip().lower() or "image/jpeg"
+                if mime_type == 'image/jpg': mime_type = 'image/jpeg'
+                img_data = base64.b64decode(imagen_b64)
+                if img_data:
+                    imagen_gemini = {"mime_type": mime_type, "data": img_data}
+                    b64_limpio = base64.b64encode(img_data).decode('ascii')
+                    if mime_type in MIME_IMAGEN_CLAUDE and len(b64_limpio) <= MAX_B64_IMAGEN_CLAUDE:
+                        imagen_claude = {"type": "image", "source": {"type": "base64", "media_type": mime_type, "data": b64_limpio}}
+            except Exception as img_err:
+                print(f"[CHAT] Foto adjunta ilegible: {type(img_err).__name__}: {img_err}")
+        if imagen_gemini: instrucciones_dinamicas += "\n👁️ FOTO ADJUNTA: Analízala a detalle.\n"
 
         prompt_completo = instrucciones_dinamicas + INSTRUCCIONES_REGINA + "\nMENSAJE DEL USUARIO:\n" + user_message
         contenido_gemini = [prompt_completo]
-
-        if imagen_b64:
-            try:
-                mime_type = "image/jpeg"
-                if imagen_b64.startswith('data:'): mime_type = imagen_b64.split(';')[0].split(':')[1]; imagen_b64 = imagen_b64.split(',')[1]
-                img_data = base64.b64decode(imagen_b64)
-                contenido_gemini.append({"mime_type": mime_type, "data": img_data})
-            except: pass
+        if imagen_gemini: contenido_gemini.append(imagen_gemini)
 
         cerebro_llm = data.get('cerebro_llm', 'gemini')
+        usar_claude = (cerebro_llm == 'claude' and anthropic_client is not None)
+        if usar_claude and imagen_gemini and not imagen_claude:
+            # Formato o tamaño que la API de Anthropic no acepta: esta foto la analiza Gemini
+            print(f"[CHAT] Foto {imagen_gemini['mime_type']} no apta para Claude; se usa Gemini en esta consulta.")
+            usar_claude = False
 
         try:
-            if cerebro_llm == 'claude' and anthropic_client:
+            if usar_claude:
+                if imagen_claude:
+                    # La imagen viaja como bloque image válido, antes del texto
+                    contenido_claude = [imagen_claude, {"type": "text", "text": prompt_completo}]
+                else:
+                    contenido_claude = prompt_completo
                 claude_res = anthropic_client.messages.create(
                     model="claude-sonnet-4-6",
                     max_tokens=1500,
-                    messages=[{"role": "user", "content": prompt_completo}]
+                    messages=[{"role": "user", "content": contenido_claude}]
                 )
-                texto_final = claude_res.content[0].text
+                texto_final = "".join(b.text for b in claude_res.content if getattr(b, "type", None) == "text")
             else:
                 res_gemini = model.generate_content(contenido_gemini)
                 texto_final = res_gemini.text
+            if not (texto_final or '').strip():
+                raise ValueError("El modelo devolvió una respuesta vacía")
         except Exception as llm_err:
-            err_str = f"{type(llm_err).__name__}: {llm_err}"
-            print(f"[LLM ERROR] {err_str}")
-            return jsonify({'response': (
-                f"⚠️ Uy, mi cerebro digital tropezó, pariente. 🤠 "
-                f"Error para Renato: `{err_str}` — "
-                "Avísale al Jefe Supremo con ese texto exacto. 🐾"
-            )})
+            # El detalle técnico se queda en los logs del servidor; al usuario solo le llega un aviso limpio
+            print(f"[LLM ERROR] cerebro={'claude' if usar_claude else 'gemini'} {type(llm_err).__name__}: {llm_err}\n{traceback.format_exc()}")
+            return jsonify({
+                'error': 'llm_no_disponible',
+                'response': "⚠️ Uy, pariente, mi cerebro digital tropezó tantito. 🤠 Dame un momentito y vuelve a intentarlo, por favor. 🐾"
+            }), 503
 
-        premio_match = re.search(r'\[PREMIO:\s*lider=(\d+),\s*zen=(\d+),\s*autocontrol=(\d+),\s*atleta=(\d+),\s*socio=(\d+)\]', texto_final, re.IGNORECASE)
-        
+        # ── Puntos reales en el servidor: [LOGRO: Nombre | PUNTOS: N] (actual) y [PREMIO: ...] (legado) ──
+        logro_info = None
+        logro_match = RE_LOGRO.search(texto_final)
+        if logro_match:
+            cat_id, cat_nombre = resolver_categoria_logro(logro_match.group(1))
+            pts_logro = min(int(logro_match.group(2)), LOGRO_PTS_MAX)
+            if cat_id and pts_logro > 0:
+                campo = 'pts_' + cat_id
+                setattr(user, campo, (getattr(user, campo) or 0) + pts_logro)
+                logro_info = {'id': cat_id, 'categoria': cat_nombre, 'puntos': pts_logro}
+
+        premio_match = RE_PREMIO.search(texto_final)
+
         if premio_match:
             user.pts_lider = (user.pts_lider or 0) + int(premio_match.group(1))
             user.pts_zen = (user.pts_zen or 0) + int(premio_match.group(2))
@@ -1046,13 +1154,15 @@ def chat():
             user.pts_atleta = (user.pts_atleta or 0) + int(premio_match.group(4))
             user.pts_socio = (user.pts_socio or 0) + int(premio_match.group(5))
 
-        texto_limpio = re.sub(r'\[PREMIO:.*?\]', '', texto_final, flags=re.IGNORECASE).strip()
+        # Las etiquetas se retiran ANTES de responder, de guardar el historial y de sintetizar la voz
+        texto_limpio = re.sub(r'\n{3,}', '\n\n', RE_ETIQUETAS_PUNTOS.sub('', texto_final)).strip()
 
+        # Cada intercambio se acumula sobre los turnos anteriores (ventana de los últimos 14 mensajes)
         historial.append({'rol': 'Usuario', 'texto': user_message})
         historial.append({'rol': 'Regina', 'texto': texto_limpio})
         user.chat_history = json.dumps(historial[-14:])
 
-        user.message_count += 1
+        user.message_count = (user.message_count or 0) + 1
         user.last_message = datetime.utcnow()
         db.session.commit()
 
@@ -1086,30 +1196,53 @@ def chat():
                 except Exception as tts_err:
                     print(f"[TTS EXCEPTION] {type(tts_err).__name__}: {tts_err}")
 
-        return jsonify({'response': texto_limpio, 'audio': audio_base64, 'puntos': get_user_points(user)})
+        return jsonify({
+            'response': texto_limpio,
+            'audio': audio_base64,
+            'puntos': get_user_points(user),
+            'logro': logro_info,
+            'is_premium': bool(user.is_premium),
+            'intentos_restantes': intentos_restantes(user)
+        })
 
     except Exception as e:
-        error_trace = traceback.format_exc()
-        return jsonify({'response': f"⚠️ **ALERTA ROJA EN EL SERVIDOR** ⚠️\nPariente, me tropecé con un cable. Dile a Renato que este es el error exacto:\n\n`{str(e)}`\n\n```python\n{error_trace}\n```"})
+        # El traceback completo va únicamente a los logs del servidor
+        print(f"[CHAT ERROR] {type(e).__name__}: {e}\n{traceback.format_exc()}")
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return jsonify({
+            'error': 'error_interno',
+            'response': "⚠️ Pariente, se me atravesó un cable en el rancho digital. 🤠 Vuelve a intentarlo en un momentito, por favor. 🐾"
+        }), 500
 
 @app.route('/ilustrar', methods=['POST'])
 def ilustrar():
-    data = request.json
+    data = request.get_json(silent=True) or {}
+    texto = str(data.get('texto') or '')[:200]
     try:
-        prompt = urllib.parse.quote(f"Realistic high-quality photo dog training: {data.get('texto', '')[:200]}")
+        prompt = urllib.parse.quote(f"Realistic high-quality photo dog training: {texto}")
         url = f"{URL_POLL}{prompt}?width=800&height=450&nologo=true&model=turbo"
         res = requests.get(url, headers={'User-Agent': 'Mozilla'}, timeout=12)
-        if res.status_code == 200: return jsonify({'imagen_b64': base64.b64encode(res.content).decode('utf-8')})
-    except: return jsonify({'imagen_b64': base64.b64encode(requests.get(URL_UNSPLASH).content).decode('utf-8')})
+        if res.status_code == 200 and res.content:
+            return jsonify({'imagen_b64': base64.b64encode(res.content).decode('utf-8')})
+        print(f"[ILUSTRAR] El generador respondió status={res.status_code}; se intenta la imagen de respaldo.")
+    except Exception as img_err:
+        print(f"[ILUSTRAR] Falló el generador: {type(img_err).__name__}: {img_err}; se intenta la imagen de respaldo.")
+    try:
+        respaldo = requests.get(URL_UNSPLASH, timeout=8)
+        if respaldo.status_code == 200 and respaldo.content:
+            return jsonify({'imagen_b64': base64.b64encode(respaldo.content).decode('utf-8'), 'respaldo': True})
+        print(f"[ILUSTRAR] La imagen de respaldo respondió status={respaldo.status_code}.")
+    except Exception as resp_err:
+        print(f"[ILUSTRAR] Falló la imagen de respaldo: {type(resp_err).__name__}: {resp_err}")
+    return jsonify({'error': 'No pude ilustrar el manual en este momento. Intenta de nuevo en un ratito. 🎨'}), 502
 
 @app.route('/payment_links', methods=['POST'])
 def get_payment_links():
-    data = request.get_json()
-    user_id = data.get('user_id', 'guest')
-    pref_day = {"items": [{"title": "Pase 24h", "quantity": 1, "unit_price": 39.0, "currency_id": "MXN"}], "external_reference": user_id, "back_urls": {"success": f"{URL_RANCHO}?status=approved"}, "auto_return": "approved", "notification_url": f"{URL_CLOUD}/webhook"}
-    link_day = sdk.preference().create(pref_day)["response"]["init_point"]
-    pref_month = {"items": [{"title": "Mes VIP", "quantity": 1, "unit_price": 99.0, "currency_id": "MXN"}], "external_reference": user_id, "back_urls": {"success": f"{URL_RANCHO}?status=approved"}, "auto_return": "approved", "notification_url": f"{URL_CLOUD}/webhook"}
-    link_month = sdk.preference().create(pref_month)["response"]["init_point"]
+    data = request.get_json(silent=True) or {}
+    link_day, link_month = crear_links_pago(data.get('user_id') or 'guest')
     return jsonify({'payment_link_day': link_day, 'payment_link_month': link_month})
 
 @app.route('/feedback', methods=['POST'])
