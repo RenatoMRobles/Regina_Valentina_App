@@ -1022,6 +1022,81 @@
         }
         .creator-note a { color: rgba(130,177,255,0.5); text-decoration: underline; }
 
+        /* ─── Modo edición del panel (al pulsar "Editar" en uno de tus reportes) ─── */
+        .creator-panel.editing { border-color: rgba(255,193,7,0.4); }
+        .creator-panel.editing .creator-top-bar {
+            background: linear-gradient(90deg, #ff8f00 0%, #ffd54f 50%, #ff8f00 100%);
+            background-size: 300% 100%;
+        }
+        .edit-banner {
+            display: none;
+            align-items: center; gap: 10px;
+            padding: 10px 12px 10px 14px;
+            background: rgba(255,193,7,0.07);
+            border: 1px solid rgba(255,193,7,0.28);
+            border-radius: 14px;
+            color: rgba(255,224,130,0.9);
+            font-size: 0.8rem; line-height: 1.45;
+        }
+        .edit-banner.visible { display: flex; }
+        .edit-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        .edit-banner strong { color: #ffd54f; }
+        .edit-cancel-btn {
+            flex-shrink: 0;
+            background: none;
+            border: 1px solid rgba(255,193,7,0.4);
+            border-radius: 9px;
+            color: #ffe082;
+            font-family: inherit; font-size: 0.74rem; font-weight: 700;
+            padding: 5px 11px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .edit-cancel-btn:hover { background: rgba(255,193,7,0.14); color: #fff; }
+        .secondary-btn {
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            border: 1px solid rgba(130,177,255,0.28);
+            border-radius: 14px;
+            color: rgba(176,200,255,0.82);
+            font-family: inherit; font-size: 0.88rem; font-weight: 700;
+            cursor: pointer;
+            transition: all 0.18s var(--ease-out);
+        }
+        .secondary-btn[hidden] { display: none; }
+        .secondary-btn:hover { background: rgba(65,105,225,0.14); color: #fff; }
+        .secondary-btn:disabled { opacity: 0.55; cursor: progress; }
+
+        /* Foto actual del reporte (al editar): sin barra de calidad y con botón para cambiarla */
+        .photo-preview-wrap.is-current .preview-bar-wrap { display: none; }
+        .preview-change-btn { display: none; }
+        .photo-preview-wrap.is-current .preview-change-btn {
+            display: inline-flex; flex-shrink: 0;
+            background: rgba(65,105,225,0.14);
+            border: 1px solid rgba(65,105,225,0.4);
+            border-radius: 9px;
+            color: var(--blue-light);
+            font-family: inherit; font-size: 0.74rem; font-weight: 700;
+            padding: 6px 11px;
+            cursor: pointer;
+        }
+        .photo-preview-wrap.is-current .preview-change-btn:hover { background: rgba(65,105,225,0.28); color: #fff; }
+        .photo-removed-note {
+            margin-top: 8px;
+            padding: 9px 12px;
+            background: rgba(255,152,0,0.08);
+            border: 1px solid rgba(255,167,38,0.3);
+            border-radius: 12px;
+            color: #ffcc80;
+            font-size: 0.78rem; line-height: 1.45;
+        }
+        .photo-removed-note button {
+            background: none; border: none; padding: 0 0 0 4px;
+            color: var(--blue-light); font-family: inherit; font-size: 0.78rem; font-weight: 700;
+            text-decoration: underline; cursor: pointer;
+        }
+
 
         /* ═══════════════════════════════════════════════════════════════
            FEED SECTION — FASE 3
@@ -1256,6 +1331,55 @@
             box-shadow: 0 7px 20px rgba(41,121,255,0.45);
         }
 
+        /* ─── Acciones del autor sobre su propio reporte (Editar · Marcar como Encontrado · Eliminar) ─── */
+        .report-card.is-mine { border-color: rgba(65,105,225,0.34); }
+        .report-card.is-editing {
+            border-color: rgba(255,193,7,0.55);
+            box-shadow: 0 0 0 2px rgba(255,193,7,0.16), var(--rsc-nm-card);
+        }
+        .card-owner {
+            margin-top: 12px;
+            padding: 10px 12px 12px;
+            background: rgba(65,105,225,0.05);
+            border: 1px solid rgba(65,105,225,0.16);
+            border-radius: 14px;
+            cursor: default;
+        }
+        .card-owner-label {
+            display: flex; align-items: center; gap: 6px;
+            margin-bottom: 8px;
+            font-size: 0.68rem; font-weight: 800;
+            color: rgba(130,177,255,0.55);
+            text-transform: uppercase; letter-spacing: 0.08em;
+        }
+        .card-owner-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .owner-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+            min-height: 38px;
+            padding: 8px 12px;
+            background: rgba(65,105,225,0.1);
+            border: 1px solid rgba(65,105,225,0.34);
+            border-radius: 11px;
+            color: var(--blue-light);
+            font-family: inherit; font-size: 0.78rem; font-weight: 700; line-height: 1.2;
+            cursor: pointer;
+            transition: all 0.18s var(--ease-out);
+        }
+        .owner-btn.toggle { grid-column: 1 / -1; }
+        .owner-btn:hover { background: rgba(65,105,225,0.24); color: #fff; transform: translateY(-1px); }
+        .owner-btn:focus-visible { outline: 2px solid var(--blue-glow); outline-offset: 2px; }
+        .owner-btn:disabled { opacity: 0.5; cursor: progress; transform: none; }
+        .owner-btn.found { background: rgba(46,125,50,0.15); border-color: rgba(76,175,80,0.5); color: #a5d6a7; }
+        .owner-btn.found:hover { background: rgba(46,125,50,0.34); color: #fff; }
+        .owner-btn.lost { background: rgba(255,152,0,0.1); border-color: rgba(255,167,38,0.48); color: #ffcc80; }
+        .owner-btn.lost:hover { background: rgba(255,152,0,0.26); color: #fff; }
+        .owner-btn.danger { background: rgba(211,47,47,0.1); border-color: rgba(211,47,47,0.46); color: #ef9a9a; }
+        .owner-btn.danger:hover { background: rgba(211,47,47,0.28); color: #fff; }
+
 
         /* ═══════════════════════════════════════════════════════════════
            SKELETON LOADING STATES
@@ -1440,6 +1564,44 @@
             font-size: 0.76rem; color: rgba(255,213,79,0.65); line-height: 1.55;
         }
         .modal-warning i { color: #ffd54f; margin-top: 1px; flex-shrink: 0; }
+
+        /* ─── Aviso de confirmación (eliminar, descartar cambios, publicar sin foto) ─── */
+        #confirm-modal { z-index: 3500; }   /* por encima del panel de auditoría (3000), debajo del acceso y del juramento */
+        .confirm-card { max-width: 410px; padding: 30px 28px 26px; text-align: center; }
+        .confirm-icon {
+            width: 54px; height: 54px;
+            margin: 6px auto 14px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.5rem;
+            background: linear-gradient(135deg, rgba(41,121,255,0.18), rgba(106,27,154,0.18));
+            border: 1px solid rgba(65,105,225,0.34);
+            border-radius: 16px;
+        }
+        .confirm-icon.danger { background: rgba(211,47,47,0.13); border-color: rgba(211,47,47,0.45); }
+        .confirm-title { margin-bottom: 8px; }
+        .confirm-text {
+            margin-bottom: 22px;
+            font-size: 0.88rem; line-height: 1.6;
+            color: rgba(176,200,255,0.72);
+            overflow-wrap: anywhere;
+        }
+        .confirm-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+        .confirm-btn {
+            flex: 1 1 140px;
+            min-height: 46px;
+            padding: 11px 16px;
+            border-radius: 13px;
+            font-family: inherit; font-size: 0.9rem; font-weight: 800;
+            cursor: pointer;
+            transition: all 0.18s var(--ease-out);
+        }
+        .confirm-btn:focus-visible { outline: 2px solid var(--blue-glow); outline-offset: 2px; }
+        .confirm-btn-cancel { background: transparent; border: 1px solid rgba(130,177,255,0.32); color: rgba(176,200,255,0.9); }
+        .confirm-btn-cancel:hover { background: rgba(65,105,225,0.16); color: #fff; }
+        .confirm-btn-ok { background: var(--grad-rescue); border: none; color: #fff; box-shadow: 0 5px 18px rgba(26,35,126,0.4); }
+        .confirm-btn-ok:hover { transform: translateY(-1px); box-shadow: 0 9px 24px rgba(41,121,255,0.4); }
+        .confirm-btn-ok.danger { background: var(--grad-lost); box-shadow: 0 5px 18px rgba(183,28,28,0.4); }
+        .confirm-btn-ok.danger:hover { box-shadow: 0 9px 24px rgba(211,47,47,0.45); }
 
 
         /* ═══════════════════════════════════════════════════════════════
@@ -2329,7 +2491,7 @@
 
     <div class="menu-footer">
         🐾 Red de Rescate CDMX<br>
-        © 2025 Academia Robles Bienestar
+        © 2026 Academia Robles Bienestar
     </div>
 </nav>
 
@@ -2511,10 +2673,10 @@
 
         <div class="creator-header">
             <div class="creator-title-row">
-                <div class="creator-title-icon" aria-hidden="true">📢</div>
+                <div class="creator-title-icon" id="creator-title-icon" aria-hidden="true">📢</div>
                 <h2 class="creator-title-text" id="creator-panel-title">Publicar Reporte</h2>
             </div>
-            <p class="creator-subtitle">Ayuda a reunir familias con sus mascotas perdidas</p>
+            <p class="creator-subtitle" id="creator-subtitle">Ayuda a reunir familias con sus mascotas perdidas</p>
         </div>
 
         <div class="creator-body">
@@ -2538,6 +2700,16 @@
                     Tu cuenta de Google (Gmail) se usa solo para publicar un reporte.
                 </div>
                 <button type="button" class="guest-login-btn" onclick="requestAccess()">Iniciar sesión</button>
+            </div>
+
+            <!-- Modo edición: aparece al pulsar "Editar" en uno de tus reportes. El formulario de abajo se llena con sus
+                 datos; "Guardar cambios" los envía al servidor y "Cancelar" vuelve a Publicar Reporte -->
+            <div class="edit-banner" id="edit-banner" role="status">
+                <div class="edit-banner-text">
+                    <strong>Editando:</strong> <span id="edit-banner-name"></span>.
+                    Cambia lo que necesites y guarda.
+                </div>
+                <button type="button" class="edit-cancel-btn" onclick="cancelEdit()">Cancelar</button>
             </div>
 
             <!-- Nombre de la mascota -->
@@ -2661,9 +2833,9 @@
                         <strong>Haz clic para subir</strong> o arrastra aquí<br>
                         una foto clara de tu mascota
                     </div>
-                    <div class="upload-formats">JPG · PNG · WEBP · HEIC · Máx. 8 MB</div>
+                    <div class="upload-formats">JPG · PNG · WEBP · GIF · Máx. 8 MB</div>
                 </div>
-                <input type="file" id="foto-input" accept="image/*" onchange="handlePhotoSelect(this)" aria-label="Seleccionar foto">
+                <input type="file" id="foto-input" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handlePhotoSelect(this)" aria-label="Seleccionar foto">
 
                 <!-- Preview estilo Gemini -->
                 <div class="photo-preview-wrap" id="photo-preview" role="region" aria-label="Vista previa de la foto">
@@ -2675,10 +2847,17 @@
                             <div class="preview-bar-fill" id="preview-bar"></div>
                         </div>
                     </div>
-                    <button class="preview-del-btn" onclick="clearPhoto()" aria-label="Eliminar foto seleccionada">
+                    <button type="button" class="preview-change-btn" onclick="document.getElementById('foto-input').click()">Cambiar</button>
+                    <button type="button" class="preview-del-btn" onclick="clearPhoto()" aria-label="Quitar la foto">
                         <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                     </button>
                 </div>
+
+                <!-- Al editar: la foto actual se quitó y se borrará de la Red al guardar (se puede deshacer) -->
+                <p class="photo-removed-note" id="photo-removed-note" hidden>
+                    La foto actual se quitará al guardar.
+                    <button type="button" onclick="undoRemovePhoto()">Deshacer</button>
+                </p>
             </div>
 
             <!-- Upload progress bar -->
@@ -2692,10 +2871,13 @@
             <!-- Submit -->
             <button class="submit-btn" id="submit-btn" onclick="submitReport()">
                 <div class="btn-spinner" aria-hidden="true"></div>
-                <span class="btn-text">🐾 Publicar en la Red de Rescate</span>
+                <span class="btn-text" id="submit-label">🐾 Publicar en la Red de Rescate</span>
             </button>
 
-            <p class="creator-note">
+            <!-- Solo visible al editar: sale del modo edición sin guardar -->
+            <button type="button" class="secondary-btn" id="cancel-edit-btn" onclick="cancelEdit()" hidden>Cancelar edición</button>
+
+            <p class="creator-note" id="creator-note">
                 Tu reporte será visible para toda la comunidad CDMX.<br>
                 Para publicar se te pedirá iniciar sesión con Google. Al publicar aceptas nuestros
                 <a href="./terminos.html">Términos de uso</a>.
@@ -2830,6 +3012,26 @@
         <div class="modal-warning" role="alert">
             <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
             <span>Verifica siempre la identidad del reportante antes de acordar un encuentro. Tu seguridad es prioritaria.</span>
+        </div>
+    </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
+     AVISO DE CONFIRMACIÓN — eliminar un reporte, descartar cambios, publicar sin foto
+     Se abre desde askConfirm(); se cierra con "Cancelar", Escape o tocando fuera (equivale a cancelar).
+═══════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="confirm-modal" role="alertdialog" aria-modal="true"
+     aria-labelledby="confirm-title" aria-describedby="confirm-text"
+     onclick="if (event.target === this) closeConfirm(false)">
+    <div class="modal-card confirm-card">
+        <div class="modal-top-bar" aria-hidden="true"></div>
+        <div class="confirm-icon" id="confirm-icon" aria-hidden="true">❓</div>
+        <h2 class="modal-title confirm-title" id="confirm-title">¿Confirmar?</h2>
+        <p class="confirm-text" id="confirm-text"></p>
+        <div class="confirm-actions">
+            <button type="button" class="confirm-btn confirm-btn-cancel" id="confirm-cancel-btn" onclick="closeConfirm(false)">Cancelar</button>
+            <button type="button" class="confirm-btn confirm-btn-ok" id="confirm-ok-btn" onclick="closeConfirm(true)">Aceptar</button>
         </div>
     </div>
 </div>
@@ -3062,7 +3264,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
+<!-- Firebase Storage ya no se carga: las fotos las sube y las borra el backend (con la sesión verificada); el
+     navegador solo las muestra por su URL pública. -->
+
 
 
 <!-- ═══════════════════════════════════════════════════════════════
@@ -3087,10 +3291,10 @@ const FIREBASE_CONFIG = {
 };
 
 /* Cada servicio se inicia por separado: el feed público solo necesita Firestore, así que si Auth
-   o Storage no cargan (red lenta, navegador interno de otra app) la Red se sigue pudiendo consultar. */
-let db = null, auth = null, storage = null;
+   no carga (red lenta, navegador interno de otra app) la Red se sigue pudiendo consultar. */
+let db = null, auth = null;
 let firebaseReady = false;   // Firestore listo: es lo único que necesita la lectura pública
-let authReady     = false;   // Auth listo: solo hace falta para publicar y para la administración
+let authReady     = false;   // Auth listo: solo hace falta para publicar, editar y para la administración
 try {
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.firestore();
@@ -3112,16 +3316,11 @@ try {
 } catch (err) {
     console.error('[Rescate] Firebase Auth no disponible:', err);
 }
-try {
-    storage = firebase.storage();
-    storage.setMaxUploadRetryTime(60000);   // una subida que no avanza falla en 1 min (no los 10 por omisión)
-} catch (err) {
-    console.error('[Rescate] Firebase Storage no disponible:', err);
-}
 
 /* ─────────────────────────────────────────────────────────────────
    FIRESTORE COLLECTION
-   'red_rescate' — each document is one rescue report
+   'red_rescate' — each document is one rescue report. El navegador SOLO la lee (feed público en vivo);
+   crear, editar, cambiar de estado, aprobar y borrar reportes lo hace el backend (ver apiRescate).
 ───────────────────────────────────────────────────────────────── */
 const RESCUE_COLLECTION = 'red_rescate';
 
@@ -3134,10 +3333,16 @@ const state = {
     selectedStatus: null,     // null | 'perdido' | 'encontrado'
     sortOrder:      'reciente',
     unsubscribe:    null,     // Firestore real-time listener handle
-    selectedPhoto:  null,     // File object for upload
+    selectedPhoto:  null,     // File elegido para subir (reporte nuevo, o foto de reemplazo al editar)
     currentUser:    null,     // { uid, email, nombre } — sesión de Google; null = visitante (el feed no la necesita)
     email:          null,     // Firebase Auth email — usado para RBAC admin
     isAdmin:        false,    // true solo para ADMIN_EMAILS
+    editing:        null,     // reporte propio que se edita en el panel ({ ...datos, _docId }); null = el panel publica uno nuevo
+    removePhoto:    false,    // al editar: la foto actual se quita al guardar
+    draft:          null,     // { huella, clave } del envío en curso: reintentar el MISMO envío no duplica el reporte
+    draftStash:     null,     // lo escrito para un reporte nuevo, guardado mientras se edita otro
+    busy:           new Set(),// ids de reportes con una acción en curso (cambio de estado, borrado)
+    focusKeep:      null,     // { doc, action }: botón de acción de una tarjeta propia al que hay que devolver el foco de teclado
 };
 
 /* ─────────────────────────────────────────────────────────────────
@@ -3156,9 +3361,15 @@ function isAccessDialogOpen() {
     return document.getElementById('acceso-overlay').classList.contains('open');
 }
 
+/* El aviso de confirmación (eliminar, descartar cambios) se cierra con Escape, "Cancelar" o tocando fuera */
+function isConfirmOpen() {
+    return document.getElementById('confirm-modal').classList.contains('open');
+}
+
 function syncScrollLock() {
     const anyLayerOpen = isOathOpen()
         || isAccessDialogOpen()
+        || isConfirmOpen()
         || document.getElementById('side-menu').classList.contains('open')
         || document.getElementById('contact-modal').classList.contains('open')
         || document.getElementById('admin-panel-overlay').classList.contains('open');
@@ -3324,6 +3535,7 @@ function applySession(user) {
         state.currentUser = { uid: profile.uid, email: profile.email, nombre: profile.nombre };
         checkAdminAccess(state.email);
         renderSession(profile);
+        refreshOwnerControls();
         return profile;
     }
     state.email       = null;
@@ -3331,7 +3543,15 @@ function applySession(user) {
     checkAdminAccess(null);
     renderSession(null);
     closeAuditPanel();   // sin sesión de administración no queda abierto el panel de auditoría
+    if (state.editing) exitEditMode();   // sin sesión ya no se edita ningún reporte
+    refreshOwnerControls();
     return null;
+}
+
+/* Los botones Editar / Marcar como Encontrado / Eliminar solo aparecen en los reportes de la cuenta conectada:
+   al entrar o salir se vuelven a dibujar las tarjetas ya cargadas */
+function refreshOwnerControls() {
+    if (state.reports.length) renderFeed();
 }
 
 /* Observa la sesión de Google. NO bloquea nada: el feed ya está cargado; esto solo activa
@@ -3564,7 +3784,14 @@ async function signOutUser() {
 
 /* ─────────────────────────────────────────────────────────────────
    PHOTO HANDLING
+   Una foto nueva (reporte nuevo, o reemplazo al editar) se elige aquí y viaja con el formulario al backend,
+   que valida su formato real, la guarda en Storage y borra la anterior. Al editar, la vista previa muestra la
+   foto actual del reporte hasta que se elige otra (o se quita).
 ───────────────────────────────────────────────────────────────── */
+const PHOTO_MAX_BYTES = 8 * 1024 * 1024;
+const PHOTO_TYPES     = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const PHOTO_EXT_TYPE  = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
+
 function handlePhotoSelect(input) {
     const file = input.files && input.files[0];
     if (file) validateAndPreview(file);
@@ -3581,42 +3808,93 @@ function handleDrop(e) {
     e.preventDefault();
     document.getElementById('upload-zone').classList.remove('drag-over');
     const file = e.dataTransfer.files[0];
-    if (file && file.type.startsWith('image/')) {
-        validateAndPreview(file);
-    } else {
-        showToast('Solo se permiten imágenes (JPG, PNG, WEBP…)', 'error');
-    }
+    if (file) validateAndPreview(file);
+}
+
+/* Tipo que declara el archivo; si el navegador no lo informa, se deduce de la extensión */
+function photoType(file) {
+    if (file.type) return file.type.toLowerCase();
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    return PHOTO_EXT_TYPE[ext] || '';
 }
 
 function validateAndPreview(file) {
-    const MAX = 8 * 1024 * 1024;
-    if (!file.type.startsWith('image/')) { showToast('Tipo de archivo no permitido', 'error'); return; }
-    if (file.size > MAX)                  { showToast('La imagen no debe superar 8 MB', 'error'); return; }
+    const input = document.getElementById('foto-input');
+    const type  = photoType(file);
+    if (!PHOTO_TYPES.includes(type)) {
+        const heic = /hei[cf]/i.test(type) || /\.hei[cf]$/i.test(file.name);
+        showToast(heic
+            ? 'Las fotos HEIC no se pueden publicar. Elige una JPG o PNG (en iPhone: Ajustes › Cámara › Formatos › Más compatible).'
+            : 'Usa una imagen JPG, PNG, WEBP o GIF.', 'error');
+        input.value = '';
+        return;
+    }
+    if (file.size > PHOTO_MAX_BYTES) { showToast('La imagen no debe superar 8 MB', 'error'); input.value = ''; return; }
+    if (file.size === 0)             { showToast('Ese archivo está vacío. Elige otra foto.', 'error'); input.value = ''; return; }
 
     state.selectedPhoto = file;
+    state.removePhoto   = false;
+    renderPhotoState();
+    loadPhotoPreview(file);
+}
 
+/* Muestra la miniatura del archivo elegido (se lee en el dispositivo; no se sube nada todavía) */
+function loadPhotoPreview(file) {
+    document.getElementById('preview-img').removeAttribute('src');
     const reader = new FileReader();
     reader.onload = (ev) => {
-        document.getElementById('preview-img').src     = ev.target.result;
-        document.getElementById('preview-fname').textContent = file.name;
-        document.getElementById('preview-fsize').textContent = fmtSize(file.size);
-
-        // Quality indicator based on file size (proxy)
+        if (state.selectedPhoto !== file) return;   // mientras tanto se eligió otra foto o se descartó
+        document.getElementById('preview-img').src = ev.target.result;
+        // Indicador de calidad según el peso del archivo (aproximación)
         const pct = Math.min(100, Math.round((file.size / (2 * 1024 * 1024)) * 100));
         setTimeout(() => { document.getElementById('preview-bar').style.width = pct + '%'; }, 100);
-
-        document.getElementById('photo-preview').classList.add('visible');
-        document.getElementById('upload-zone').style.display = 'none';
     };
     reader.readAsDataURL(file);
 }
 
+/* Dibuja la zona de foto según el estado: sin foto (zona de subida), foto elegida, o —al editar— la foto actual del reporte */
+function renderPhotoState() {
+    const zone = document.getElementById('upload-zone');
+    const wrap = document.getElementById('photo-preview');
+    const note = document.getElementById('photo-removed-note');
+    const img  = document.getElementById('preview-img');
+    const existing = state.editing && state.editing.foto_url ? state.editing.foto_url : null;
+
+    if (state.selectedPhoto) {
+        wrap.classList.add('visible');
+        wrap.classList.remove('is-current');
+        zone.style.display = 'none';
+        note.hidden = true;
+        document.getElementById('preview-fname').textContent = state.selectedPhoto.name;
+        document.getElementById('preview-fsize').textContent = fmtSize(state.selectedPhoto.size);
+    } else if (existing && !state.removePhoto) {
+        wrap.classList.add('visible', 'is-current');
+        zone.style.display = 'none';
+        note.hidden = true;
+        img.src = existing;
+        document.getElementById('preview-fname').textContent = 'Foto actual del reporte';
+        document.getElementById('preview-fsize').textContent = 'Puedes cambiarla o quitarla';
+        document.getElementById('preview-bar').style.width = '0%';
+    } else {
+        wrap.classList.remove('visible', 'is-current');
+        zone.style.display = '';
+        note.hidden = !(existing && state.removePhoto);
+        document.getElementById('preview-bar').style.width = '0%';
+    }
+}
+
+/* La ✕ de la vista previa: descarta la foto elegida (y, si el reporte ya tenía una, vuelve a verse) o,
+   si lo que se ve es la foto actual del reporte, la marca para quitarla al guardar */
 function clearPhoto() {
-    state.selectedPhoto = null;
-    document.getElementById('photo-preview').classList.remove('visible');
-    document.getElementById('upload-zone').style.display = '';
     document.getElementById('foto-input').value = '';
-    document.getElementById('preview-bar').style.width = '0%';
+    if (state.selectedPhoto)                                 state.selectedPhoto = null;
+    else if (state.editing && state.editing.foto_url)        state.removePhoto   = true;
+    renderPhotoState();
+}
+
+function undoRemovePhoto() {
+    state.removePhoto = false;
+    renderPhotoState();
 }
 
 function fmtSize(bytes) {
@@ -3626,66 +3904,174 @@ function fmtSize(bytes) {
 }
 
 /* ─────────────────────────────────────────────────────────────────
-   UPLOAD PHOTO → Firebase Storage
-   Returns the public download URL string
+   API DEL BACKEND — crear, editar, cambiar de estado, aprobar y eliminar reportes
+   Todo cambio pasa por el servidor con la sesión verificada (ID token de Firebase en
+   Authorization: Bearer): el servidor modera el texto, valida y guarda la foto y decide
+   quién puede editar o borrar. El navegador ya no escribe en Firestore ni en Storage;
+   solo lee el feed público.
 ───────────────────────────────────────────────────────────────── */
-async function uploadPhoto(file, reportId) {
-    const ext  = (file.name.split('.').pop() || 'jpg').toLowerCase();
-    const ref  = storage.ref(`${RESCUE_COLLECTION}/${reportId}.${ext}`);
-    const prog = document.getElementById('upload-progress');
-    const bar  = document.getElementById('up-bar');
-    const lbl  = document.getElementById('up-label');
+const API_TIMEOUT_MS = 75000;   // el servidor puede estar despertando (hasta ~30 s) y luego modera y guarda la foto
 
-    prog.classList.add('visible');
+function getApiUrl() {
+    return (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+        ? 'http://127.0.0.1:5000'
+        : 'https://regina-valentina-938250627989.us-central1.run.app';
+}
 
+function apiError(status, data) {
+    return Object.assign(new Error((data && data.error) || ''), { status, codigo: (data && data.codigo) || '' });
+}
+
+/* XMLHttpRequest (y no fetch) porque informa el avance real de la subida de la foto */
+function sendRequest(method, path, token, body, onUpload) {
     return new Promise((resolve, reject) => {
-        const task = ref.put(file, { contentType: file.type });
-
-        task.on('state_changed',
-            (snap) => {
-                const pct = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
-                bar.style.width   = pct + '%';
-                lbl.textContent   = `Subiendo foto… ${pct}%`;
-            },
-            (err) => { prog.classList.remove('visible'); reject(err); },
-            async () => {
-                prog.classList.remove('visible');
-                const url = await task.snapshot.ref.getDownloadURL();
-                resolve(url);
-            }
-        );
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, getApiUrl() + path);
+        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.timeout = API_TIMEOUT_MS;
+        if (onUpload && xhr.upload) {
+            xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onUpload(e.loaded / e.total); };
+        }
+        xhr.onload = () => {
+            let data = {};
+            try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* respuesta sin JSON (p. ej. una página de error del proxy) */ }
+            resolve({ status: xhr.status, data });
+        };
+        xhr.onerror   = () => reject(Object.assign(new Error('Sin conexión'),   { codigo: 'red' }));
+        xhr.ontimeout = () => reject(Object.assign(new Error('Tiempo agotado'), { codigo: 'tiempo' }));
+        xhr.send(body);
     });
 }
 
+async function apiRescate(method, path, { fields, photo, onUpload } = {}) {
+    let body = null;
+    if (fields || photo) {
+        body = new FormData();
+        Object.entries(fields || {}).forEach(([key, value]) => body.append(key, value));
+        if (photo) body.append('foto', photo, photo.name);
+    }
+    const user = authReady ? auth.currentUser : null;
+    if (!user) throw Object.assign(new Error(''), { status: 401, codigo: 'sesion_invalida' });
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await user.getIdToken(attempt > 0);
+        const { status, data } = await sendRequest(method, path, token, body, onUpload);
+        // Token vencido, o cuenta de Google recién vinculada cuyo token aún no lo dice: se renueva y se reintenta una vez
+        if (attempt === 0 && (status === 401 || (status === 403 && data && data.codigo === 'requiere_google'))) continue;
+        if (status >= 200 && status < 300) return data;
+        throw apiError(status, data);
+    }
+}
+
+/* Texto para el usuario. Los mensajes del servidor ya vienen en español y listos para mostrarse. */
+function apiErrorMessage(err, accion) {
+    const code = String((err && (err.codigo || err.code)) || '');
+    if (code === 'red' || code === 'auth/network-request-failed') return 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
+    if (code === 'tiempo') return 'El servidor tardó demasiado en responder. Inténtalo de nuevo en un momento.';
+    if (code === 'sesion_invalida' || code.startsWith('auth/')) return 'Tu sesión venció. Cierra sesión, vuelve a entrar con Google e inténtalo de nuevo.';
+    if (err && err.status && err.message) return err.message;
+    return `No pude ${accion} en este momento. Inténtalo de nuevo en un momento.`;
+}
+
+function setProgress(label, pct) {
+    document.getElementById('upload-progress').classList.add('visible');
+    if (typeof pct === 'number') document.getElementById('up-bar').style.width = pct + '%';
+    document.getElementById('up-label').textContent = label;
+}
+
+function hideProgress() {
+    document.getElementById('upload-progress').classList.remove('visible');
+    document.getElementById('up-bar').style.width = '0%';
+}
+
+/* Ejecuta una petición mostrando el avance: subida de la foto y luego "revisando y guardando"; si el servidor
+   estaba dormido, un aviso para que la espera no parezca un fallo */
+async function withProgress(hasPhoto, task) {
+    let uploaded = !hasPhoto;
+    setProgress(hasPhoto ? 'Subiendo foto… 0%' : 'Enviando…', 0);
+    const slow = setTimeout(() => { if (uploaded) setProgress('El servidor estaba descansando; ya casi… 🐾', 100); }, 9000);
+    const onUpload = (fraction) => {
+        if (fraction >= 1) { uploaded = true; setProgress('Revisando y guardando…', 100); }
+        else setProgress(`Subiendo foto… ${Math.round(fraction * 100)}%`, fraction * 100);
+    };
+    try {
+        return await task(onUpload);
+    } finally {
+        clearTimeout(slow);
+        hideProgress();
+    }
+}
+
+function setSubmitBusy(busy) {
+    const btn = document.getElementById('submit-btn');
+    btn.disabled = busy;
+    btn.classList.toggle('loading', busy);
+    if (busy) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+    document.getElementById('cancel-edit-btn').disabled = busy;
+}
+
 /* ─────────────────────────────────────────────────────────────────
-   SUBMIT REPORT — FASE 2 & 4
-   Valida el formulario → pide la cuenta de Google (si falta) → juramento
-   (si falta en este dispositivo) → moderación IA → sube la foto → guarda
-   en Firestore. La cuenta y el juramento se piden SOLO aquí, al publicar.
+   FORMULARIO — leer, validar y rellenar
 ───────────────────────────────────────────────────────────────── */
-let publishFlowActive = false;   // una publicación (o sus ventanas de cuenta y juramento) está en curso
+const FORM_FIELD_IDS = ['f-nombre', 'f-especie', 'f-estado', 'f-zona', 'f-desc', 'f-contacto'];
+
+function readForm() {
+    return {
+        nombre:   document.getElementById('f-nombre').value.trim(),
+        especie:  document.getElementById('f-especie').value,
+        estado:   document.getElementById('f-estado').value,
+        zona:     document.getElementById('f-zona').value,
+        desc:     document.getElementById('f-desc').value.trim(),
+        contacto: document.getElementById('f-contacto').value.trim(),
+    };
+}
+
+/* Primer dato que falta (vacío si el formulario está completo). Se revisa ANTES de pedir cuenta o juramento,
+   para que nadie inicie sesión ni jure y descubra después que le faltaba un dato. */
+function missingFieldMessage(form) {
+    if (!form.nombre)   return 'Escribe el nombre de la mascota';
+    if (!form.especie)  return 'Selecciona la especie de la mascota';
+    if (!form.estado)   return 'Selecciona el estado: Perdido o Encontrado';
+    if (!form.zona)     return 'Selecciona la alcaldía donde se extravió';
+    if (!form.desc)     return 'Añade una descripción de la mascota';
+    if (!form.contacto) return 'Proporciona al menos un dato de contacto';
+    return '';
+}
+
+/* Clave del envío: si la red se corta y se vuelve a pulsar Publicar con los MISMOS datos, el servidor reconoce la
+   clave y devuelve el reporte que ya guardó en lugar de duplicarlo. Si los datos cambian es un envío nuevo. */
+function randomKey() {
+    const bytes = new Uint8Array(12);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    return 'r' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function draftKeyFor(form, photo) {
+    const huella = JSON.stringify([form, photo ? [photo.name, photo.size, photo.lastModified] : null]);
+    if (!state.draft || state.draft.huella !== huella) state.draft = { huella, clave: randomKey() };
+    return state.draft.clave;
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   PUBLICAR REPORTE — FASE 2 & 4
+   Valida el formulario → pide la cuenta de Google (si falta) → juramento (si falta en este
+   dispositivo) → envía al backend, que modera con IA, guarda la foto y registra el reporte.
+   La cuenta y el juramento se piden SOLO aquí, al publicar.
+───────────────────────────────────────────────────────────────── */
+let publishFlowActive = false;   // un envío (o sus ventanas de cuenta y juramento) está en curso
 
 async function submitReport() {
-    if (publishFlowActive) return;   // ni el doble clic ni Enter/Espacio duplican el reporte
+    if (publishFlowActive) return;   // ni el doble clic ni Enter/Espacio duplican el envío
 
-    const nombre   = document.getElementById('f-nombre').value.trim();
-    const especie  = document.getElementById('f-especie').value;
-    const estado   = document.getElementById('f-estado').value;
-    const zona     = document.getElementById('f-zona').value;
-    const desc     = document.getElementById('f-desc').value.trim();
-    const contacto = document.getElementById('f-contacto').value.trim();
-
-    // Required-field validation: primero el formulario, para que nadie inicie sesión ni jure
-    // y descubra después que le faltaba un dato.
-    if (!nombre)   { showToast('Escribe el nombre de la mascota', 'error');               return; }
-    if (!especie)  { showToast('Selecciona la especie de la mascota', 'error');           return; }
-    if (!estado)   { showToast('Selecciona el estado: Perdido o Encontrado', 'error');    return; }
-    if (!zona)     { showToast('Selecciona la alcaldía donde se extravió', 'error');      return; }
-    if (!desc)     { showToast('Añade una descripción de la mascota', 'error');           return; }
-    if (!contacto) { showToast('Proporciona al menos un dato de contacto', 'error');      return; }
+    const form    = readForm();
+    const missing = missingFieldMessage(form);
+    if (missing) { showToast(missing, 'error'); return; }
 
     publishFlowActive = true;
     try {
+        if (state.editing) { await saveEdit(form); return; }   // editar un reporte propio no pide cuenta ni juramento otra vez
+
         // Cuenta de Google: si ya hay sesión sigue de inmediato; si no, se abre la ventana de acceso.
         const user = await requestAccess();
         if (!user) return;                    // "Ahora no": no se publica y el formulario queda tal cual
@@ -3693,141 +4079,304 @@ async function submitReport() {
         // Juramento de la Comunidad: solo la primera vez en este dispositivo.
         if (!(await ensureOath())) return;    // "Ahora no": ídem
 
-        await publishReport({ nombre, especie, estado, zona, desc, contacto }, user);
+        await publishReport(form);
     } finally {
         publishFlowActive = false;
     }
 }
 
-async function publishReport({ nombre, especie, estado, zona, desc, contacto }, user) {
-    if (!firebaseReady) {
-        showToast('No pude conectar con la Red. Revisa tu conexión y recarga la página.', 'error');
-        return;
-    }
-
-    const btn = document.getElementById('submit-btn');
-    // Deshabilitado de verdad durante el envío
-    btn.disabled = true;
-    btn.classList.add('loading');
-    btn.setAttribute('aria-busy', 'true');
-
+async function publishReport(form, { sinFoto = false } = {}) {
+    const photo = sinFoto ? null : state.selectedPhoto;
+    setSubmitBusy(true);
     try {
-        const profile = sessionProfile(user);
-
-        /* ── Pipeline de Moderación IA ──────────────────────────
-           Todo el contenido pasa por Claude Haiku antes de guardarse.
-           Resultado determina estado_moderacion: 'publicado' | 'cuarentena'.
-           El post SIEMPRE se guarda — nunca se bloquea sin registro.
-        ─────────────────────────────────────────────────────── */
-        const textoAModerar = `${nombre} ${especie} ${desc} ${contacto}`;
-        const modResult = await moderateContent(textoAModerar);
-
-        // Pre-generate Firestore doc ID so we can name the Storage file
-        const docRef   = db.collection(RESCUE_COLLECTION).doc();
-        const reportId = docRef.id;
-
-        // Upload photo if provided. Si la foto no se puede subir (almacenamiento no disponible, conexión),
-        // el reporte importa más que la foto: se ofrece publicarlo sin ella.
-        let fotoUrl = null;
-        if (state.selectedPhoto) {
-            try {
-                fotoUrl = await uploadPhoto(state.selectedPhoto, reportId);
-            } catch (photoErr) {
-                console.error('[Rescate] No se pudo subir la foto:', photoErr);
-                const sinFoto = confirm('No pudimos subir la foto en este momento.\n\n¿Quieres publicar el reporte sin foto? Si prefieres, cancela e inténtalo de nuevo más tarde.');
-                if (!sinFoto) {
-                    showToast('No se publicó el reporte. Puedes intentarlo de nuevo.', 'info');
-                    return;
-                }
-            }
-        }
-
-        // Build the report document — incluye campos de moderación IA.
-        // Los campos deben coincidir con firestore.rules (reporteValido): publicado_por_uid == auth.uid.
-        const reportDoc = {
-            id:                   reportId,
-            nombre_mascota:       nombre,
-            especie:              especie,
-            estado:               estado,          // 'perdido' | 'encontrado'
-            zona:                 zona,
-            descripcion:          desc,
-            contacto:             contacto,
-            foto_url:             fotoUrl,
-
-            // Author
-            publicado_por_uid:    user.uid,
-            publicado_por_nombre: profile.nombre.slice(0, 120),
-
-            // Timestamps
-            fecha:     firebase.firestore.FieldValue.serverTimestamp(),
-            fecha_iso: new Date().toISOString(),
-
-            // Campos de Moderación IA — Trust & Safety v1
-            activo:             true,
-            estado_moderacion:  modResult.estado_moderacion || 'publicado',
-            motivo_ia:          modResult.motivo_ia         || null,
-            aprobado:           modResult.approved          !== false,
-            moderado:           true,
+        const fields = {
+            nombre_mascota: form.nombre,
+            especie:        form.especie,
+            estado:         form.estado,       // 'perdido' | 'encontrado'
+            zona:           form.zona,
+            descripcion:    form.desc,
+            contacto:       form.contacto,
+            clave:          draftKeyFor(form, photo),
         };
+        const data = await withProgress(!!photo, (onUpload) => apiRescate('POST', '/rescate/reportes', { fields, photo, onUpload }));
 
-        await docRef.set(reportDoc);
-
-        if (modResult.estado_moderacion === 'cuarentena') {
-            showToast('Tu reporte fue recibido y está en revisión. Lo publicaremos si cumple las normas 🐾', 'info');
-        } else {
-            showToast('¡Reporte publicado! La comunidad ya puede verlo 🐾', 'success');
-        }
+        if (data.ya_existia)      showToast('Ese reporte ya estaba publicado 🐾', 'info');
+        else if (data.publicado)  showToast('¡Reporte publicado! La comunidad ya puede verlo 🐾', 'success');
+        else                      showToast('Tu reporte fue recibido y está en revisión. Lo publicaremos si cumple las normas 🐾', 'info');
         resetCreatorForm();
 
     } catch (err) {
         console.error('[Rescate] Error al publicar reporte:', err);
-        showToast(publishErrorMessage(err), 'error');
+        if (err && err.codigo === 'foto_no_disponible' && photo) {
+            // El reporte importa más que la foto: se ofrece publicarlo sin ella
+            setSubmitBusy(false);
+            const sinFotoOk = await askConfirm({
+                icon: '📷', title: 'No pudimos guardar la foto',
+                message: '¿Quieres publicar el reporte sin foto? Si prefieres, cancela e inténtalo de nuevo más tarde.',
+                confirmLabel: 'Publicar sin foto', cancelLabel: 'Cancelar',
+            });
+            if (!sinFotoOk) { showToast('No se publicó el reporte. Puedes intentarlo de nuevo.', 'info'); return; }
+            state.selectedPhoto = null;
+            renderPhotoState();
+            await publishReport(form, { sinFoto: true });
+            return;
+        }
+        showToast(apiErrorMessage(err, 'publicar el reporte'), 'error');
     } finally {
-        btn.disabled = false;
-        btn.classList.remove('loading');
-        btn.removeAttribute('aria-busy');
+        setSubmitBusy(false);
     }
-}
-
-function publishErrorMessage(err) {
-    if (err && err.code === 'permission-denied') {
-        return 'No pudimos verificar tu cuenta de Google para publicar. Cierra sesión, vuelve a entrar e inténtalo de nuevo.';
-    }
-    return 'Error al publicar. Verifica tu conexión e intenta de nuevo.';
 }
 
 function resetCreatorForm() {
-    ['f-nombre','f-especie','f-estado','f-zona','f-desc','f-contacto'].forEach(id => {
-        document.getElementById(id).value = '';
-    });
-    clearPhoto();
+    FORM_FIELD_IDS.forEach((id) => { document.getElementById(id).value = ''; });
+    document.getElementById('foto-input').value = '';
+    state.selectedPhoto = null;
+    state.removePhoto   = false;
+    state.draft         = null;
+    renderPhotoState();
 }
 
 /* ─────────────────────────────────────────────────────────────────
-   MODERATION PIPELINE — Trust & Safety v1
-   Llama al endpoint /moderate del backend (Claude Haiku).
-   Retorna { approved, motivo_ia, estado_moderacion }.
-   Fail-open: si el servicio falla, el post se aprueba por defecto.
+   REPORTES PROPIOS — editar, cambio rápido de estado y eliminar
+   Los botones aparecen solo en las tarjetas de la cuenta conectada; el servidor vuelve a comprobar que quien
+   pide el cambio es el autor (o la administración), así que esto es comodidad, no seguridad.
 ───────────────────────────────────────────────────────────────── */
-async function moderateContent(text) {
-    try {
-        const res = await fetch(`${getApiUrl()}/moderate`, {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ text })
+function isMine(report) {
+    return !!state.currentUser && !!report.publicado_por_uid && report.publicado_por_uid === state.currentUser.uid;
+}
+
+function findMine(docId) {
+    const report = state.reports.find((x) => x._docId === docId);
+    return report && isMine(report) ? report : null;
+}
+
+function reportPath(docId) {
+    return `/rescate/reportes/${encodeURIComponent(docId)}`;
+}
+
+function setBusy(docId, on) {
+    if (on) state.busy.add(docId); else state.busy.delete(docId);
+    renderFeed();
+}
+
+/* Cambia los datos de una tarjeta ya dibujada sin esperar a que el feed en vivo la actualice */
+function patchLocalReport(docId, changes) {
+    const report = state.reports.find((x) => x._docId === docId);
+    if (report) Object.assign(report, changes);
+    updateStats();
+    renderFeed();
+}
+
+/* Qué cambió el usuario respecto al reporte original: solo se envía eso (así una edición nunca pisa lo que otra
+   pestaña cambió en un campo que no tocaste) */
+function collectEditChanges(form) {
+    const o = state.editing;
+    const fields = {};
+    if (form.nombre   !== (o.nombre_mascota || ''))  fields.nombre_mascota = form.nombre;
+    if (form.especie  !== (o.especie        || ''))  fields.especie        = form.especie;
+    if (form.estado   !== (o.estado         || ''))  fields.estado         = form.estado;
+    if (form.zona     !== (o.zona           || ''))  fields.zona           = form.zona;
+    if (form.desc     !== (o.descripcion    || ''))  fields.descripcion    = form.desc;
+    if (form.contacto !== (o.contacto       || ''))  fields.contacto       = form.contacto;
+    const photo = state.selectedPhoto;
+    if (state.removePhoto && !photo && o.foto_url) fields.quitar_foto = '1';
+    return { fields, photo, changed: Object.keys(fields).length > 0 || !!photo };
+}
+
+async function startEdit(docId) {
+    const report = findMine(docId);
+    if (!report) return;
+    if (publishFlowActive) { showToast('Espera a que termine el envío en curso.', 'info'); return; }
+    if (state.editing && state.editing._docId === docId) { scrollToCreator(); return; }
+    if (state.editing && collectEditChanges(readForm()).changed) {
+        const ok = await askConfirm({
+            icon: '✏️', title: '¿Dejar de editar el otro reporte?',
+            message: 'Los cambios que no guardaste en el reporte que estás editando se perderán.',
+            confirmLabel: 'Sí, cambiar', cancelLabel: 'Seguir editando',
         });
-        if (!res.ok) throw new Error('Moderation service unavailable');
-        return await res.json(); // { approved, motivo_ia, estado_moderacion }
-    } catch {
-        // Fail open — posts legítimos no deben bloquearse si el servicio es inalcanzable
-        return { approved: true, motivo_ia: null, estado_moderacion: 'publicado' };
+        if (!ok) return;
+    }
+    if (!state.editing) {
+        // Lo que se estaba escribiendo para un reporte nuevo se guarda y se devuelve al terminar de editar
+        state.draftStash = { valores: FORM_FIELD_IDS.map((id) => document.getElementById(id).value), photo: state.selectedPhoto };
+    }
+    state.editing       = { ...report };      // copia: la base para comparar no cambia aunque el feed se actualice
+    state.removePhoto   = false;
+    state.selectedPhoto = null;
+    state.draft         = null;
+    document.getElementById('foto-input').value = '';
+    document.getElementById('f-nombre').value   = report.nombre_mascota || '';
+    document.getElementById('f-especie').value  = report.especie        || '';
+    document.getElementById('f-estado').value   = report.estado         || '';
+    document.getElementById('f-zona').value     = report.zona           || '';
+    document.getElementById('f-desc').value     = report.descripcion    || '';
+    document.getElementById('f-contacto').value = report.contacto       || '';
+    renderEditMode();
+    renderPhotoState();
+    renderFeed();                            // marca la tarjeta que se edita
+    scrollToCreator();
+    setTimeout(() => document.getElementById('f-nombre').focus({ preventScroll: true }), 400);
+}
+
+async function cancelEdit() {
+    if (!state.editing || publishFlowActive) return;
+    if (collectEditChanges(readForm()).changed) {
+        const ok = await askConfirm({
+            icon: '✏️', title: '¿Descartar los cambios?',
+            message: 'Lo que cambiaste en este reporte no se guardará.',
+            confirmLabel: 'Sí, descartar', cancelLabel: 'Seguir editando',
+        });
+        if (!ok) return;
+    }
+    exitEditMode();
+}
+
+/* Sale del modo edición y devuelve el panel a "Publicar Reporte" con lo que había escrito antes (si había algo) */
+function exitEditMode() {
+    state.editing       = null;
+    state.removePhoto   = false;
+    state.selectedPhoto = null;
+    state.draft         = null;
+    document.getElementById('foto-input').value = '';
+    const stash = state.draftStash;
+    state.draftStash = null;
+    FORM_FIELD_IDS.forEach((id, i) => { document.getElementById(id).value = stash ? (stash.valores[i] || '') : ''; });
+    if (stash && stash.photo) { state.selectedPhoto = stash.photo; renderPhotoState(); loadPhotoPreview(stash.photo); }
+    renderEditMode();
+    renderPhotoState();
+    renderFeed();
+}
+
+function renderEditMode() {
+    const editing = !!state.editing;
+    document.getElementById('creator-panel').classList.toggle('editing', editing);
+    document.getElementById('creator-panel-title').textContent = editing ? 'Editar reporte' : 'Publicar Reporte';
+    document.getElementById('creator-title-icon').textContent  = editing ? '✏️' : '📢';
+    document.getElementById('creator-subtitle').textContent    = editing
+        ? 'Cambia lo que necesites y guarda: la Red se actualiza al instante'
+        : 'Ayuda a reunir familias con sus mascotas perdidas';
+    document.getElementById('submit-label').textContent = editing ? '💾 Guardar cambios' : '🐾 Publicar en la Red de Rescate';
+    document.getElementById('cancel-edit-btn').hidden  = !editing;
+    document.getElementById('creator-note').hidden      = editing;
+    document.getElementById('edit-banner').classList.toggle('visible', editing);
+    document.getElementById('edit-banner-name').textContent = editing ? (state.editing.nombre_mascota || 'tu reporte') : '';
+}
+
+async function saveEdit(form) {
+    const original = state.editing;
+    const { fields, photo, changed } = collectEditChanges(form);
+    if (!changed) { showToast('No hay cambios que guardar.', 'info'); return; }
+
+    setSubmitBusy(true);
+    try {
+        const data = await withProgress(!!photo, (onUpload) => apiRescate('PATCH', reportPath(original._docId), { fields, photo, onUpload }));
+        if (data.sin_cambios)            showToast('No había cambios que guardar.', 'info');
+        else if (data.publicado === false) showToast('Guardamos tus cambios, pero el reporte quedó en revisión: no se verá en la Red hasta que se apruebe.', 'info');
+        else                             showToast('¡Cambios guardados! 🐾', 'success');
+        exitEditMode();
+    } catch (err) {
+        console.error('[Rescate] Error al guardar los cambios:', err);
+        showToast(apiErrorMessage(err, 'guardar los cambios'), 'error');
+        if (err && err.codigo === 'no_existe') exitEditMode();   // el reporte ya no existe: no hay nada que editar
+    } finally {
+        setSubmitBusy(false);
     }
 }
 
-function getApiUrl() {
-    return (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-        ? 'http://127.0.0.1:5000'
-        : 'https://regina-valentina-938250627989.us-central1.run.app';
+/* Botón rápido "Marcar como Encontrado" / "Volver a Perdido" */
+async function toggleEstado(docId) {
+    const report = findMine(docId);
+    if (!report || state.busy.has(docId)) return;
+    const next = report.estado === 'perdido' ? 'encontrado' : 'perdido';
+    setBusy(docId, true);
+    try {
+        await apiRescate('PATCH', reportPath(docId), { fields: { estado: next } });
+        patchLocalReport(docId, { estado: next });
+        // Si ese mismo reporte está abierto en el panel de edición, el panel se pone al día para no deshacer el cambio al guardar
+        if (state.editing && state.editing._docId === docId) {
+            state.editing.estado = next;
+            document.getElementById('f-estado').value = next;
+        }
+        showToast(next === 'encontrado' ? '¡Qué alegría! Marcamos el reporte como Encontrado 🐾' : 'El reporte volvió a Perdido.', 'success');
+    } catch (err) {
+        console.error('[Rescate] Error al cambiar el estado:', err);
+        showToast(apiErrorMessage(err, 'cambiar el estado'), 'error');
+    } finally {
+        setBusy(docId, false);
+    }
+}
+
+/* Botón "Eliminar": pide confirmación y el servidor borra el reporte y su foto */
+async function requestDelete(docId) {
+    const report = findMine(docId);
+    if (!report || state.busy.has(docId)) return;
+    const ok = await askConfirm({
+        icon: '🗑️', danger: true, title: '¿Eliminar este reporte?',
+        message: `Se eliminará el reporte de «${report.nombre_mascota || 'tu mascota'}»${report.foto_url ? ' junto con su foto' : ''}. Esta acción no se puede deshacer.`,
+        confirmLabel: 'Sí, eliminar', cancelLabel: 'Cancelar',
+    });
+    if (!ok) return;
+
+    setBusy(docId, true);
+    try {
+        await apiRescate('DELETE', reportPath(docId));
+        showToast('Reporte eliminado.', 'info');
+        state.reports = state.reports.filter((x) => x._docId !== docId);
+        if (state.editing && state.editing._docId === docId) exitEditMode();
+        updateStats();
+    } catch (err) {
+        console.error('[Rescate] Error al eliminar el reporte:', err);
+        if (err && err.codigo === 'no_existe') {
+            showToast('Ese reporte ya no existe.', 'info');
+            state.reports = state.reports.filter((x) => x._docId !== docId);
+            if (state.editing && state.editing._docId === docId) exitEditMode();
+            updateStats();
+        } else {
+            showToast(apiErrorMessage(err, 'eliminar el reporte'), 'error');
+        }
+    } finally {
+        setBusy(docId, false);
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   AVISO DE CONFIRMACIÓN (eliminar, descartar cambios, publicar sin foto)
+   Devuelve una promesa: true si se acepta; false con "Cancelar", Escape o tocando fuera.
+───────────────────────────────────────────────────────────────── */
+let confirmPending     = null;   // resolve() del aviso abierto
+let confirmReturnFocus = null;   // elemento que tenía el foco al abrirlo
+
+function askConfirm({ title, message, confirmLabel = 'Aceptar', cancelLabel = 'Cancelar', icon = '❓', danger = false }) {
+    return new Promise((resolve) => {
+        if (confirmPending) confirmPending(false);   // no debería haber dos a la vez; el anterior se da por cancelado
+        confirmPending = resolve;
+        const iconEl = document.getElementById('confirm-icon');
+        iconEl.textContent = icon;
+        iconEl.classList.toggle('danger', danger);
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-text').textContent  = message;
+        const okBtn     = document.getElementById('confirm-ok-btn');
+        const cancelBtn = document.getElementById('confirm-cancel-btn');
+        okBtn.textContent     = confirmLabel;
+        okBtn.classList.toggle('danger', danger);
+        cancelBtn.textContent = cancelLabel;
+        confirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        document.getElementById('confirm-modal').classList.add('open');
+        syncScrollLock();
+        // En un borrado el foco inicial cae en "Cancelar": Enter nunca elimina por accidente
+        setTimeout(() => (danger ? cancelBtn : okBtn).focus(), 60);
+    });
+}
+
+function closeConfirm(accepted) {
+    document.getElementById('confirm-modal').classList.remove('open');
+    syncScrollLock();
+    const resolve = confirmPending;
+    confirmPending = null;
+    const back = confirmReturnFocus;
+    confirmReturnFocus = null;
+    if (back && document.contains(back)) back.focus();
+    if (resolve) resolve(!!accepted);
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -3854,6 +4403,12 @@ function startFeedListener() {
                 // es que todavía no hay red. Los reportes aparecen solos en cuanto el SDK se conecta.
                 if (snapshot.metadata.fromCache && snapshot.empty) { renderFeedConnecting(); return; }
                 state.reports = snapshot.docs.map(doc => ({ ...doc.data(), _docId: doc.id }));
+                // El reporte que se edita ya no está en la Red (lo borraron, o quedó en revisión): se sale del modo edición.
+                // Mientras se guarda un cambio propio no se avisa: la propia respuesta del servidor lo informa.
+                if (state.editing && !publishFlowActive && !state.reports.some(r => r._docId === state.editing._docId)) {
+                    showToast('El reporte que estabas editando ya no está disponible en la Red.', 'info');
+                    exitEditMode();
+                }
                 updateStats();
                 renderFeed();
             },
@@ -4005,7 +4560,27 @@ function renderFeed() {
         grid.innerHTML = buildEmptyState();
         return;
     }
+    // El feed se redibuja entero (también con cada cambio en vivo): si el foco estaba en un botón de acción de una
+    // tarjeta propia, se devuelve al mismo botón para no perder el lugar al navegar con teclado o lector de pantalla.
+    const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.owner-btn[data-action]') : null;
+    if (focused) state.focusKeep = { doc: focused.dataset.doc, action: focused.dataset.action };
     grid.innerHTML = reports.map(buildCard).join('');
+    restoreOwnerFocus();
+}
+
+/* Devuelve el foco al botón de acción en el que estaba la persona. Mientras el servidor trabaja, los botones de esa
+   tarjeta se dibujan deshabilitados (no pueden recibir el foco): la intención se recuerda y se cumple en el primer
+   redibujado en que el botón vuelve a estar habilitado. Si la persona ya se movió a otro sitio, o la tarjeta ya no
+   existe (p. ej. se eliminó), no se le quita el foco a nadie. */
+function restoreOwnerFocus() {
+    const keep = state.focusKeep;
+    if (!keep) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) { state.focusKeep = null; return; }
+    const same = [...document.querySelectorAll('#feed-grid .owner-btn[data-action]')]
+        .find(b => b.dataset.doc === keep.doc && b.dataset.action === keep.action);
+    if (!same) { state.focusKeep = null; return; }
+    if (!same.disabled) { same.focus({ preventScroll: true }); state.focusKeep = null; }
 }
 
 function buildCard(r) {
@@ -4026,8 +4601,33 @@ function buildCard(r) {
                onerror="this.outerHTML='<div class=\\'card-no-photo\\'><i class=\\'fa-solid fa-paw\\'></i><span>Sin foto</span></div>'">`
         : `<div class="card-no-photo"><i class="fa-solid fa-paw" aria-hidden="true"></i><span>Sin foto disponible</span></div>`;
 
+    /* Controles del autor: solo en los reportes de la cuenta conectada. Deshabilitados mientras el servidor
+       procesa una acción sobre ese reporte (así un doble clic no la repite). */
+    const mine      = isMine(r);
+    const busy      = state.busy.has(r._docId) ? 'disabled' : '';
+    const isEditing = !!state.editing && state.editing._docId === r._docId;
+    const ownerHtml = mine ? `
+    <div class="card-owner" role="group" aria-label="Acciones sobre tu reporte de ${nombre}">
+        <div class="card-owner-label"><i class="fa-solid fa-user-check" aria-hidden="true"></i> Tu reporte</div>
+        <div class="card-owner-actions">
+            <button type="button" class="owner-btn toggle ${isLost ? 'found' : 'lost'}" data-doc="${docId}" data-action="toggle" onclick="toggleEstado('${docId}')" ${busy}
+                    aria-label="${isLost ? 'Marcar como Encontrado' : 'Volver a Perdido'}: reporte de ${nombre}">
+                <i class="fa-solid ${isLost ? 'fa-circle-check' : 'fa-rotate-left'}" aria-hidden="true"></i>
+                ${isLost ? 'Marcar como Encontrado' : 'Volver a Perdido'}
+            </button>
+            <button type="button" class="owner-btn" data-doc="${docId}" data-action="edit" onclick="startEdit('${docId}')" ${busy}
+                    aria-label="Editar el reporte de ${nombre}">
+                <i class="fa-solid fa-pen" aria-hidden="true"></i> Editar
+            </button>
+            <button type="button" class="owner-btn danger" data-doc="${docId}" data-action="delete" onclick="requestDelete('${docId}')" ${busy}
+                    aria-label="Eliminar el reporte de ${nombre}">
+                <i class="fa-solid fa-trash-can" aria-hidden="true"></i> Eliminar
+            </button>
+        </div>
+    </div>` : '';
+
     return `
-<article class="report-card" role="listitem" tabindex="0"
+<article class="report-card${mine ? ' is-mine' : ''}${isEditing ? ' is-editing' : ''}" role="listitem" tabindex="0"
          aria-label="Reporte de mascota: ${nombre}, estado ${badgeText}, zona ${zona}">
     <div class="card-photo-wrap">
         ${photoHtml}
@@ -4061,6 +4661,7 @@ function buildCard(r) {
                 <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Contactar
             </button>
         </div>
+        ${ownerHtml}
     </div>
 </article>`;
 }
@@ -4366,6 +4967,7 @@ function buildQuarantineCard(r) {
 
 /* ─────────────────────────────────────────────────────────────────
    APPROVE — Cambia estado_moderacion a 'publicado'
+   Lo hace el backend (la administración se verifica con el ID token), no el navegador.
 ───────────────────────────────────────────────────────────────── */
 async function approvePost(docId) {
     if (!state.isAdmin) return;
@@ -4376,30 +4978,30 @@ async function approvePost(docId) {
     if (btnDelete)  { btnDelete.disabled  = true; }
 
     try {
-        await db.collection(RESCUE_COLLECTION).doc(docId).update({
-            estado_moderacion: 'publicado',
-            aprobado:          true,
-            aprobado_por:      state.email || 'admin',
-            aprobado_en:       firebase.firestore.FieldValue.serverTimestamp(),
-        });
+        await apiRescate('POST', `${reportPath(docId)}/aprobar`);
 
         showToast('✅ Reporte aprobado y visible en el feed público.', 'success');
         removeQuarantineCard(docId);
 
     } catch (err) {
         console.error('[Admin] Error al aprobar:', err);
-        showToast('Error al aprobar. Verifica tu conexión.', 'error');
+        showToast(apiErrorMessage(err, 'aprobar el reporte'), 'error');
         if (btnApprove) { btnApprove.disabled = false; btnApprove.innerHTML = '<i class="fa-solid fa-circle-check"></i> Aprobar'; }
         if (btnDelete)  { btnDelete.disabled  = false; }
     }
 }
 
 /* ─────────────────────────────────────────────────────────────────
-   DELETE — Borra el documento de Firestore permanentemente
+   DELETE — Borra el reporte (y su foto) permanentemente, desde el backend
 ───────────────────────────────────────────────────────────────── */
 async function deletePost(docId) {
     if (!state.isAdmin) return;
-    if (!confirm('⚠️ ¿Eliminar definitivamente este reporte de Firestore?\n\nEsta acción es IRREVERSIBLE y no puede deshacerse.')) return;
+    const ok = await askConfirm({
+        icon: '🗑️', danger: true, title: '¿Eliminar definitivamente?',
+        message: 'Se borrará este reporte y su foto. Esta acción es IRREVERSIBLE y no puede deshacerse.',
+        confirmLabel: 'Sí, eliminar', cancelLabel: 'Cancelar',
+    });
+    if (!ok) return;
 
     const btnApprove = document.getElementById(`btn-approve-${docId}`);
     const btnDelete  = document.getElementById(`btn-delete-${docId}`);
@@ -4407,13 +5009,13 @@ async function deletePost(docId) {
     if (btnDelete)  { btnDelete.disabled  = true; btnDelete.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Eliminando…'; }
 
     try {
-        await db.collection(RESCUE_COLLECTION).doc(docId).delete();
-        showToast('🗑️ Reporte eliminado definitivamente de Firestore.', 'info');
+        await apiRescate('DELETE', reportPath(docId));
+        showToast('🗑️ Reporte eliminado definitivamente.', 'info');
         removeQuarantineCard(docId);
 
     } catch (err) {
         console.error('[Admin] Error al eliminar:', err);
-        showToast('Error al eliminar. Verifica tu conexión.', 'error');
+        showToast(apiErrorMessage(err, 'eliminar el reporte'), 'error');
         if (btnApprove) { btnApprove.disabled = false; }
         if (btnDelete)  { btnDelete.disabled  = false; btnDelete.innerHTML = '<i class="fa-solid fa-trash-can"></i> Eliminar Definitivamente'; }
     }
@@ -4570,6 +5172,18 @@ function declineDisclaimer() {
    el scroll del fondo permanece bloqueado.
 ───────────────────────────────────────────────────────────────── */
 document.addEventListener('keydown', (e) => {
+    // Aviso de confirmación abierto: el foco se queda dentro de él (Tab / Shift+Tab) y Escape equivale a "Cancelar"
+    if (isConfirmOpen()) {
+        if (e.key === 'Escape') { e.preventDefault(); closeConfirm(false); return; }
+        if (e.key === 'Tab') {
+            const buttons = [document.getElementById('confirm-cancel-btn'), document.getElementById('confirm-ok-btn')];
+            const index   = buttons.indexOf(document.activeElement);
+            const next    = e.shiftKey ? (index <= 0 ? buttons.length - 1 : index - 1) : (index === buttons.length - 1 ? 0 : index + 1);
+            e.preventDefault();
+            buttons[next].focus();
+        }
+        return;
+    }
     if (e.key !== 'Escape') return;
     if (isOathOpen()) return;
     if (isAccessDialogOpen()) { closeAccessDialog(); return; }

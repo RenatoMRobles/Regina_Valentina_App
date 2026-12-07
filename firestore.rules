@@ -3,17 +3,20 @@ rules_version = '2';
 // Reglas de Cloud Firestore — proyecto regina-valentina-app
 //
 // El backend (Cloud Run + firebase-admin) trabaja con credenciales de servicio y NO pasa por estas
-// reglas: las colecciones propias de la app (usuarios, cupones, articulos_blog, buzon) quedan
+// reglas: las colecciones propias de la app (usuarios, cupones, articulos_blog, buzon, pagos_mp) quedan
 // cerradas a los navegadores por la regla final de "denegar todo".
 //
 // Los navegadores solo tocan dos colecciones:
-//   · red_rescate        → el feed es público de lectura (sin sesión); publicar exige sesión de Google;
-//                          aprobar o borrar reportes en cuarentena es solo de administración.
+//   · red_rescate        → SOLO LECTURA. El feed es público (sin sesión) y la administración además lee la
+//                          cuarentena. Crear, editar, cambiar de estado, aprobar y borrar reportes lo hace el
+//                          backend con el ID token verificado y la moderación hecha en el servidor: ninguna
+//                          escritura de un navegador (ni siquiera la de un administrador) pasa por aquí.
 //   · suscriptores_blog  → alta de un correo (solo crear; nadie lo puede leer desde el navegador).
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // Administración de la Red de Rescate (mismo listado que ADMIN_EMAILS en frontend/rescate.html).
+    // Solo sirve para LEER la cuarentena desde el panel de auditoría; aprobar y borrar lo hace el backend.
     function esAdmin() {
       return request.auth != null
           && request.auth.token.email_verified == true
@@ -23,59 +26,13 @@ service cloud.firestore {
              ];
     }
 
-    // Sesión con una cuenta de Google vinculada (la misma condición que exige la interfaz para publicar).
-    function conGoogle() {
-      return request.auth != null
-          && 'google.com' in request.auth.token.firebase.identities;
-    }
-
     match /red_rescate/{reporteId} {
-
-      function reporteValido(r) {
-        return r.keys().hasOnly([
-                 'id', 'nombre_mascota', 'especie', 'estado', 'zona', 'descripcion', 'contacto',
-                 'foto_url', 'publicado_por_uid', 'publicado_por_nombre', 'fecha', 'fecha_iso',
-                 'activo', 'estado_moderacion', 'motivo_ia', 'aprobado', 'moderado'
-               ])
-            && r.keys().hasAll([
-                 'nombre_mascota', 'especie', 'estado', 'zona', 'descripcion', 'contacto',
-                 'publicado_por_uid', 'fecha', 'activo', 'estado_moderacion'
-               ])
-            && (!('id' in r) || r.id == reporteId)
-            && r.nombre_mascota is string && r.nombre_mascota.size() > 0 && r.nombre_mascota.size() <= 60
-            && r.especie in ['perro', 'gato', 'ave', 'conejo', 'otro']
-            && r.estado in ['perdido', 'encontrado']
-            && r.zona is string && r.zona.size() > 0 && r.zona.size() <= 40
-            && r.descripcion is string && r.descripcion.size() > 0 && r.descripcion.size() <= 600
-            && r.contacto is string && r.contacto.size() > 0 && r.contacto.size() <= 120
-            // La foto solo puede ser una del propio almacenamiento del proyecto (carpeta red_rescate/): la
-            // moderación IA revisa texto, así que no se acepta una dirección de imagen de cualquier sitio.
-            && (!('foto_url' in r) || r.foto_url == null
-                || (r.foto_url is string && r.foto_url.size() <= 2000
-                    && r.foto_url.matches('^https://firebasestorage\\.googleapis\\.com/v0/b/regina-valentina-app\\.(firebasestorage\\.app|appspot\\.com)/o/red_rescate%2F.+')))
-            && r.publicado_por_uid == request.auth.uid
-            && (!('publicado_por_nombre' in r) || (r.publicado_por_nombre is string && r.publicado_por_nombre.size() <= 120))
-            && r.fecha == request.time
-            && (!('fecha_iso' in r) || (r.fecha_iso is string && r.fecha_iso.size() <= 40))
-            && r.activo == true
-            && r.estado_moderacion in ['publicado', 'cuarentena']
-            && (!('motivo_ia' in r) || r.motivo_ia == null || (r.motivo_ia is string && r.motivo_ia.size() <= 600))
-            && (!('aprobado' in r) || r.aprobado is bool)
-            && (!('moderado' in r) || r.moderado is bool);
-      }
-
       // Feed público: solo reportes activos y ya publicados. Los de cuarentena únicamente los ve la administración.
       allow get, list: if esAdmin()
                        || (resource.data.activo == true && resource.data.estado_moderacion == 'publicado');
 
-      // Publicar: sesión de Google y un reporte completo cuyo autor es quien lo envía.
-      allow create: if conGoogle() && reporteValido(request.resource.data);
-
-      // Moderación: la administración solo puede cambiar los campos de aprobación, o borrar el reporte.
-      allow update: if esAdmin()
-                    && request.resource.data.diff(resource.data).affectedKeys()
-                         .hasOnly(['estado_moderacion', 'aprobado', 'aprobado_por', 'aprobado_en']);
-      allow delete: if esAdmin();
+      // Nada se escribe desde el navegador: el backend crea, edita y borra con credenciales de servicio.
+      allow create, update, delete: if false;
     }
 
     // Suscripción al blog: cualquiera puede dejar su correo, nadie puede leerlo ni modificarlo desde el navegador.

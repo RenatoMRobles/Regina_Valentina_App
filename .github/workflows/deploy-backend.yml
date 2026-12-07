@@ -36,3 +36,6 @@ jobs:
           region: us-central1
           source: ./backend
           project_id: academia-robles-cloudrun
+          # Cada despliegue conserva la cuenta de servicio dedicada (permisos minimos: solo sus secretos, Firestore,
+          # Auth y el bucket de fotos de regina-valentina-app) y el escalado a cero (sin instancias en reposo).
+          flags: '--service-account=regina-valentina-sa@academia-robles-cloudrun.iam.gserviceaccount.com --min-instances=0'

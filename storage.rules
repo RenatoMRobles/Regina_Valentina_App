@@ -1,21 +1,22 @@
 rules_version = '2';
 
 // Reglas de Cloud Storage for Firebase — fotos de la Red de Rescate.
-// Los reportes guardan la foto en red_rescate/<idDelReporte>.<extensión>.
+//
+// Las fotos viven en red_rescate/<idDelReporte>-<sufijo>.<extensión>. Las sube y las borra SOLO el backend
+// (firebase-admin con credenciales de servicio, que no pasa por estas reglas), después de verificar la sesión, el
+// formato real de la imagen (JPG, PNG, WEBP o GIF) y el límite de 8 MB. Así una foto reemplazada o un reporte
+// eliminado nunca dejan archivos huérfanos, y nadie puede subir ni borrar archivos desde un navegador.
+// Desde el navegador solo se leen: el feed público las muestra por su dirección.
 service firebase.storage {
   match /b/{bucket}/o {
 
     match /red_rescate/{archivo} {
-      // Las fotos se muestran en el feed público.
-      allow read: if true;
+      // Ver una foto (la dirección que guarda cada reporte). Listar la carpeta no hace falta y queda cerrado.
+      allow get: if true;
+      allow list: if false;
 
-      // Subir una foto exige sesión con Google vinculada, que sea una imagen y de hasta 8 MB
-      // (el mismo límite que valida la interfaz). Nadie puede reemplazarla ni borrarla desde el navegador.
-      allow create: if request.auth != null
-                    && 'google.com' in request.auth.token.firebase.identities
-                    && request.resource.size <= 8 * 1024 * 1024
-                    && request.resource.contentType.matches('image/.*');
-      allow update, delete: if false;
+      // Ninguna escritura desde el navegador.
+      allow write: if false;
     }
 
     // Todo lo demás está cerrado.
