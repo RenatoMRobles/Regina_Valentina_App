@@ -477,7 +477,7 @@ const API_URL = (hostname === 'localhost' || hostname === '127.0.0.1')
 | Dominio | Comportamiento |
 |---------|----------------|
 | `reginavalentina.com` | Sitio principal |
-| `www.reginavalentina.com` | **Redirección 301 permanente** a `https://reginavalentina.com` (conserva la ruta y la consulta). Su DNS es un CNAME hacia el dominio raíz; para que Hosting emita el certificado definitivo del `www` basta añadir el registro TXT `_acme-challenge.www` que muestra la consola de Firebase → Hosting → Dominios |
+| `www.reginavalentina.com` | **Redirección 301 permanente** a `https://reginavalentina.com` (conserva la ruta y la consulta). Su DNS es un CNAME hacia el dominio raíz. Hosting le emitió un certificado **temporal** que ya está activo (vence 2027-03-07); si en Firebase → Hosting → Dominios aparece la petición del registro TXT `_acme-challenge.www`, hay que añadirlo en el DNS para obtener el certificado definitivo |
 
 El inicio de sesión ocurre solo en el dominio raíz (el `www` únicamente redirige), por eso `www` no figura entre los dominios autorizados de Firebase Auth.
 
@@ -530,6 +530,7 @@ CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --timeout 12
 
 **Notas importantes**
 - **Economía de arranque en frío:** el servicio corre con **`min-instances = 0`** (escala a cero). No se activan instancias mínimas ni se agregan tareas de fondo ni bucles en segundo plano. Por eso `firebase-admin` y el cliente de Firestore se crean de forma perezosa (§3.4). Otros parámetros del servicio: `maxScale 5`, `containerConcurrency 80`, `timeoutSeconds 120`, `startup-cpu-boost` activo.
+- **Arranque en frío típico: 15–25 s** (el histórico de 14 días va de 13 a ~33 s): suman el arranque del contenedor y la importación de los SDK (medido en una laptop rápida: ~5 s en total, de los que `anthropic` ≈ 3.6 s, Gemini ≈ 0.7 s y las piezas de Firestore ≈ 0.2 s). Firestore casi no pesa en el arranque porque su cliente se crea en la primera petición que lo usa.
 - `--workers 1`: heredado de la época de SQLite. Con Firestore ya no hay una restricción de escritura concurrente; se mantiene 1 worker por simplicidad y para no duplicar clientes gRPC por instancia. Como el worker es síncrono (sin `--threads`), una instancia atiende una petición a la vez; ver Roadmap.
 - **`grpcio` fijado en `1.78.0`:** la versión `1.78.1` fue **retirada de PyPI (yanked)** porque se queda colgada (no da error) al usar credenciales por defecto dentro de Cloud Run/Functions (grpc/grpc#41725). **No subirla sin probar** una llamada real a Firestore desde Cloud Run.
 - Dependencias de Firestore y sesión: `firebase-admin 7.7.0`, `google-cloud-firestore 2.27.0`, `google-cloud-storage 3.4.1`, `PyJWT 2.15.1`, `CacheControl 0.15.0`. La pila de SQLAlchemy ya no está.
@@ -744,6 +745,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 10. **Error handling centralizado**: Blueprint de errores Flask que devuelva JSON estructurado sin tracebacks.
 11. **Logging estructurado**: Reemplazar `print()` con `logging` de Python + Cloud Logging sink.
 12. **PWA offline**: Implementar Service Worker con cache strategy para `index.html` y assets estáticos.
+13. **Migrar el SDK de Gemini**: `google-generativeai` ya no recibe actualizaciones (cada arranque imprime un `FutureWarning` que lo avisa); el reemplazo oficial es `google-genai`. Al hacerlo hay que reprobar el chat con foto, `/guardar_resumen` y la generación de artículos.
 
 *(Los puntos de V1266 "migrar a PostgreSQL" y "Alembic" quedaron superados al adoptar Firestore.)*
 
