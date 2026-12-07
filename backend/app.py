@@ -1445,7 +1445,9 @@ def chat():
         audio_base64 = None
         usar_tts_api = data.get('premium_voice', False) and motor_voz in ('journey', 'neural2')
         if usar_tts_api:
-            tts_key = os.environ.get('TTS_API_KEY')
+            # La llave llega de Secret Manager: si se guardó desde Windows trae un BOM (U+FEFF) o un salto de línea y
+            # Google la rechaza como "API key not valid". Se limpia igual que el token de Mercado Pago.
+            tts_key = (os.environ.get('TTS_API_KEY') or '').replace('\ufeff', '').strip()
             if tts_key:
                 try:
                     tts_url = f"{URL_TTS}{tts_key}"

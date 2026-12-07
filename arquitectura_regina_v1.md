@@ -254,7 +254,9 @@ Firestore y Firebase Auth **no llevan variable**: usan las credenciales de la cu
 
 **Nunca** se commitean al repositorio. En dev local, se cargan desde `backend/.env` (excluido por `.gitignore`; plantilla en `backend/.env.example`). En producción, Cloud Run los inyecta desde Secret Manager.
 
-> **Invariante de Mercado Pago:** el token se lee como `os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').replace('﻿', '').strip()`. Ese `﻿` es el **BOM** (marca de orden de bytes, carácter invisible U+FEFF) que se cuela cuando el secreto se guarda desde Windows. Quitarlo es lo que mantiene vivo el checkout: **no "normalizar" ni simplificar esa línea.**
+> **Invariante de Mercado Pago:** el token se lee como `os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').replace('\ufeff', '').strip()`. Ese `\ufeff` es el **BOM** (marca de orden de bytes, carácter invisible U+FEFF) que se cuela cuando el secreto se guarda desde Windows. Quitarlo es lo que mantiene vivo el checkout: **no "normalizar" ni simplificar esa línea.**
+>
+> **Lo mismo vale para `TTS_API_KEY`:** el secreto de la voz también se guardó con BOM y Google lo rechazaba como `API key not valid` (la voz premium caía en silencio a la voz nativa del navegador). Ahora se lee como `(os.environ.get('TTS_API_KEY') or '').replace('\ufeff', '').strip()`. Si agregas otro secreto, aplícale la misma limpieza.
 
 ### 4.4 Mapa de rutas del backend
 
@@ -751,7 +753,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 
 1. **Perímetro de GCP:** usa siempre `--project=academia-robles-cloudrun` (Cloud Run, Secret Manager) o `--project=regina-valentina-app` (Hosting, Firestore, Auth, Storage). No consultes ni modifiques ningún otro proyecto.
 2. **Cold start:** conserva `min-instances = 0`. No agregues instancias mínimas, tareas de fondo ni bucles en segundo plano.
-3. **Preservar siempre:** Mercado Pago (incluida la limpieza del BOM `.replace('﻿', '').strip()` del token), la voz premium TTS, el análisis de fotos con Gemini y Claude Sonnet 4.6, la Red de Rescate gratuita y lo ya guardado en `red_rescate` y Firebase Storage.
+3. **Preservar siempre:** Mercado Pago (incluida la limpieza del BOM `.replace('\ufeff', '').strip()` del token; la llave de TTS lleva la misma limpieza), la voz premium TTS, el análisis de fotos con Gemini y Claude Sonnet 4.6, la Red de Rescate gratuita y lo ya guardado en `red_rescate` y Firebase Storage.
 4. **Secretos:** nunca leas ni subas `backend/.env`. Las llaves viven en Secret Manager; Firestore no necesita llave.
 5. **Reglas, índices y Storage** no salen con `git push`: despliégalos con `firebase deploy --only firestore,storage --project regina-valentina-app`.
 6. **`grpcio` está fijado en `1.78.0`** (la `1.78.1` fue retirada). Verifica contra Cloud Run real antes de subirlo.
