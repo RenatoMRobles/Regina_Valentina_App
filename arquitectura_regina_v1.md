@@ -706,7 +706,10 @@ Usuario completa el pago en MercadoPago
              is_premium = True · message_count = 0
              premium_until = ahora + 24 h (monto 39) | 30 días (monto 99) | 1 día (otro monto)
     3. Responde 200 { status: 'recibido' } (con `duplicado: true` si era una repetición). Si algo inesperado falla
-       (Firestore, la API de MP) responde 500 { status: 'error' } para que MP REINTENTE: es seguro porque el registro es idempotente
+       (una excepción: Firestore, un error de red con la API de MP) responde 500 { status: 'error' } para que MP REINTENTE:
+       es seguro porque el registro es idempotente. Si la API de MP RESPONDE con un estado distinto de 200 al consultar el
+       pago (404 si el id no existe, pero también un 5xx pasajero de MP), solo se deja una advertencia en el log y se
+       responde 200: ese aviso no se reintenta (ver §12.2)
 
 Usuario vuelve a reginavalentina.com?status=approved
   └─ el frontend manda "__PAGO_CONFIRMADO__" a /chat → el backend marca pago_real = True
@@ -790,6 +793,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 
 - **Sin rate limiting por IP**: `/chat` depende de la cuota por usuario, pero no bloquea spam desde múltiples cuentas, y `/moderate`, `/ilustrar` y `/rescate/reportes` solo piden una sesión válida (cada llamada puede gastar una consulta a Claude o a Gemini). Falta un límite de uso (Flask-Limiter con almacén compartido, Cloud Armor) y evaluar Firebase App Check.
 - **Webhook sin firma**: la autenticidad de cada pago se comprueba consultándolo a la API de Mercado Pago con el token del servidor (nadie puede inventar un pago), y la idempotencia evita que un id repetido prolongue el VIP; pero no se valida la cabecera `x-signature` de Mercado Pago. Recomendado agregarla.
+- **Webhook y respuestas de error de la API de Mercado Pago**: si MP responde con un 5xx pasajero al consultar el pago, el webhook contesta 200 y MP no reintenta ese aviso; el pago aprobado no activa el VIP hasta que un administrador lo otorgue a mano (`/admin/hacer_premium`). Las excepciones sí devuelven 500 y se reintentan. Recomendado: responder 500 cuando MP devuelva un 5xx y conservar el 200 para el 404 de un id inexistente.
 - **`pago_real` autodeclarado**: lo marca `/chat` ante el texto `__PAGO_CONFIRMADO__` que manda el navegador; solo afecta a métricas del panel (MRR), no concede VIP. Recomendado: marcarlo en el webhook.
 - **Las fotos de la Red no se moderan con IA**: solo el texto pasa por Claude Haiku. El servidor verifica que el archivo sea una imagen real (JPEG, PNG, WEBP o GIF, ≤ 8 MB) pero no revisa su contenido; los administradores pueden borrar cualquier reporte. Opciones: Cloud Vision SafeSearch o un modelo con visión.
 - **Administradores de la Red en cuatro sitios** (§6.4): `ADMIN_EMAILS` y `esAdmin()` solo muestran/leen; la moderación real depende de `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin`. Si se agrega un administrador en un sitio y no en el otro, verá la cuarentena pero el servidor le negará aprobar.
@@ -831,7 +835,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 *(Cerrados en el cierre de pendientes: moderación y escritura de reportes en el servidor, sesión obligatoria en `/moderate` e `/ilustrar`, idempotencia del webhook, cuenta de servicio dedicada y migración a `google-genai`.)*
 
 1. **Concurrencia por instancia**: probar `--threads` (p. ej. 8) en gunicorn para atender varias peticiones por instancia. Hoy el worker síncrono atiende una a la vez y una subida de foto de la Red (hasta 8 MB) o una moderación lenta bloquean a los demás durante esos segundos.
-2. **Webhook**: validar la cabecera `x-signature` de Mercado Pago y marcar `pago_real` ahí (en lugar de que lo declare el navegador).
+2. **Webhook**: validar la cabecera `x-signature` de Mercado Pago, marcar `pago_real` ahí (en lugar de que lo declare el navegador) y responder 500 cuando la API de MP devuelva un 5xx al consultar el pago, para que MP reintente.
 3. **Rate limiting**: `Flask-Limiter` (con almacén compartido) o Cloud Armor para proteger `/chat`, `/registro_google`, `/moderate`, `/ilustrar` y `/rescate/reportes`; evaluar Firebase App Check.
 4. **Moderación de imágenes** de la Red de Rescate (hoy solo se modera el texto): Cloud Vision SafeSearch o un modelo con visión antes de publicar la foto.
 5. **Retirar los roles de la cuenta anterior** (`robles-gateway-sa`) en `regina-valentina-app` y en `academia-robles-cloudrun` cuando se confirme que ningún otro servicio los usa; evaluar `check_revoked` en `verify_id_token` (ya tiene `firebaseauth.viewer`).
