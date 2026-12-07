@@ -1,0 +1,26 @@
+rules_version = '2';
+
+// Reglas de Cloud Storage for Firebase — fotos de la Red de Rescate.
+// Los reportes guardan la foto en red_rescate/<idDelReporte>.<extensión>.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    match /red_rescate/{archivo} {
+      // Las fotos se muestran en el feed público.
+      allow read: if true;
+
+      // Subir una foto exige sesión con Google vinculada, que sea una imagen y de hasta 8 MB
+      // (el mismo límite que valida la interfaz). Nadie puede reemplazarla ni borrarla desde el navegador.
+      allow create: if request.auth != null
+                    && 'google.com' in request.auth.token.firebase.identities
+                    && request.resource.size <= 8 * 1024 * 1024
+                    && request.resource.contentType.matches('image/.*');
+      allow update, delete: if false;
+    }
+
+    // Todo lo demás está cerrado.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

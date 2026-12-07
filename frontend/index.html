@@ -1038,12 +1038,13 @@
         <div id="auth-inputs">
             <!-- Bienvenida: el acceso a la plataforma es con cuenta de Google (Gmail) -->
             <div id="auth-bienvenida">
-                <p id="auth-bienvenida-texto" class="auth-bienvenida-texto">Para platicar con Regina y usar la Red de Rescate, inicia sesión con tu cuenta de Google (Gmail). Es gratis y toma solo unos segundos. 🐾</p>
+                <p id="auth-bienvenida-texto" class="auth-bienvenida-texto">La Red de Rescate está abierta para que cualquiera la consulte, sin cuenta. Tu cuenta de Google (Gmail) sirve para platicar con Regina y para publicar reportes. Es gratis y toma solo unos segundos. 🐾</p>
                 <button id="btn-auth-google" onclick="vibrar(40); signInWithGoogle();" style="width:100%; padding:14px; background:#ffffff; color:#3c4043; border:none; border-radius:14px; font-weight:600; cursor:pointer; font-size:1.05rem; display:flex; align-items:center; justify-content:center; gap:10px; box-shadow:var(--nm-btn), 0 4px 14px rgba(0,0,0,0.3); font-family:inherit; transition:all 0.2s;">
                     <svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
                     <span id="btn-auth-google-label">Iniciar sesión con Google</span>
                 </button>
                 <p class="auth-bienvenida-nota">Al continuar aceptas los <a href="terminos.html" target="_blank">Términos y Condiciones</a>.</p>
+                <a id="enlace-rescate-publico" class="auth-enlace-discreto" href="./rescate.html" style="display:inline-block; text-decoration:underline;">🐾 Ver la Red de Rescate sin iniciar sesión</a>
                 <button id="btn-auth-otra-cuenta" class="auth-enlace-discreto" onclick="vibrar(30); cerrarSesion();" style="display:none;">Usar otra cuenta</button>
             </div>
 
@@ -1083,7 +1084,7 @@
         <div id="logged-in-view" style="display:none; text-align:center;">
             <div id="membership-badge-container"></div>
             <p id="vip-text-hacienda" style="color:var(--text-main); opacity:0.8; font-size:1.05em; margin-bottom:20px; line-height:1.5;">Usted ya es miembro VIP de esta honorable hacienda</p>
-            <button id="btn-centro-mando" onclick="vibrar(40); window.open('https://regina-valentina-938250627989.us-central1.run.app/panel-robles?admin_id=' + getUserId(), '_blank')" style="display:none; width:100%; padding:15px; background:linear-gradient(135deg, rgba(25,18,5,0.95), rgba(45,32,5,0.9)); color:#ffca28; border:1px solid rgba(255,202,40,0.45); border-radius:14px; font-weight:bold; cursor:pointer; margin:0 auto 15px auto; font-size:1.1rem; box-shadow:0 0 24px rgba(255,202,40,0.12), var(--nm-btn); letter-spacing:0.02em; font-family:inherit;">🦅 Centro de Mando</button>
+            <button id="btn-centro-mando" onclick="vibrar(40); abrirCentroDeMando()" style="display:none; width:100%; padding:15px; background:linear-gradient(135deg, rgba(25,18,5,0.95), rgba(45,32,5,0.9)); color:#ffca28; border:1px solid rgba(255,202,40,0.45); border-radius:14px; font-weight:bold; cursor:pointer; margin:0 auto 15px auto; font-size:1.1rem; box-shadow:0 0 24px rgba(255,202,40,0.12), var(--nm-btn); letter-spacing:0.02em; font-family:inherit;">🦅 Centro de Mando</button>
 
             <div style="background:rgba(142,36,170,0.08); padding:22px 18px; border-radius:18px; margin-bottom:20px; border:1px solid rgba(142,36,170,0.3); margin-top:20px; box-shadow:var(--nm-inset);">
                 <p style="margin-top:0; font-size:1em; color:var(--text-main); font-weight:bold;">🎟️ ¿Tienes un código promocional?</p>
@@ -1215,18 +1216,55 @@
     // el status HTTP y el cuerpo ya interpretado (err.status / err.data) para avisar al usuario.
     // opciones.timeoutMs corta la espera (AbortError) para que ningún botón se quede colgado;
     // con 0 no hay límite. El resto de opciones se pasa tal cual a fetch (p. ej. keepalive).
+    //
+    // SESIÓN: el servidor identifica al usuario por su ID token de Firebase (cabecera
+    // Authorization: Bearer ...), nunca por lo que diga el cuerpo de la petición. Sin sesión
+    // (p. ej. una sugerencia anónima) la petición viaja sin esa cabecera.
+    async function obtenerIdToken(forzar = false) {
+        try {
+            const usuario = (typeof firebaseAuth !== 'undefined' && firebaseAuth) ? firebaseAuth.currentUser : null;
+            // El SDK entrega el token guardado y lo renueva solo poco antes de que venza
+            return usuario ? await usuario.getIdToken(forzar) : null;
+        } catch (err) {
+            console.warn('[Acceso] No se pudo obtener el ID token:', err);
+            return null;
+        }
+    }
+
+    // El servidor no acepta la sesión ni con un token recién renovado: se cierra para volver a la
+    // compuerta de acceso (el detector de sesión muestra el modal) en lugar de dejar la app a medias.
+    let sesionRechazadaAvisada = false;
+    function sesionRechazada() {
+        if (sesionRechazadaAvisada) return;
+        sesionRechazadaAvisada = true;
+        mostrarNotificacion('🔒 Tu sesión venció. Vuelve a iniciar sesión con Google.', '#f44336');
+        try { if (firebaseListo()) firebaseAuth.signOut(); } catch (e) { console.warn('[Acceso] signOut:', e); }
+        setTimeout(() => { sesionRechazadaAvisada = false; }, 5000);
+    }
+
     async function postJSON(ruta, cuerpo, opciones = {}) {
         const { timeoutMs = 45000, ...opcionesFetch } = opciones;
         const control = new AbortController();
         const reloj = timeoutMs > 0 ? setTimeout(() => control.abort(), timeoutMs) : null;
         try {
-            const res = await fetch(`${API_URL}${ruta}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(cuerpo || {}),
-                signal: control.signal,
-                ...opcionesFetch
-            });
+            const enviar = async () => {
+                const token = await obtenerIdToken();
+                return fetch(`${API_URL}${ruta}`, {
+                    method: 'POST',
+                    headers: token
+                        ? { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
+                        : { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(cuerpo || {}),
+                    signal: control.signal,
+                    ...opcionesFetch
+                });
+            };
+            let res = await enviar();
+            // Si el servidor rechazó la sesión se pide un token nuevo a Firebase y se reintenta una sola vez
+            // (no con keepalive: esa petición sale mientras la página se cierra)
+            if (res.status === 401 && !opcionesFetch.keepalive && await obtenerIdToken(true)) {
+                res = await enviar();
+            }
             let data = null;
             try {
                 data = await res.json();
@@ -1238,11 +1276,44 @@
                 const err = new Error((data && (data.error || data.response)) || `Error ${res.status} en ${ruta}`);
                 err.status = res.status;
                 err.data = data;
+                if (res.status === 401 && data && data.codigo === 'sesion_invalida') sesionRechazada();
                 throw err;
             }
             return data || {};
         } finally {
             if (reloj) clearTimeout(reloj);
+        }
+    }
+
+    // Centro de Mando: se abre con un formulario POST que lleva el ID token de la sesión. La URL ya no
+    // lleva ningún identificador y el servidor comprueba con Firebase que el token sea de un administrador.
+    async function abrirCentroDeMando() {
+        // La ventana se abre dentro del clic (antes de esperar el token) para que el navegador no la bloquee
+        const ventana = window.open('', 'centro_de_mando');
+        if (!ventana) {
+            mostrarNotificacion('Permite las ventanas emergentes de este sitio para abrir el Centro de Mando.', '#f44336', 4000);
+            return;
+        }
+        try {
+            const token = await obtenerIdToken(true);
+            if (!token) throw new Error('sin sesión');
+            const formulario = document.createElement('form');
+            formulario.method = 'POST';
+            formulario.action = `${API_URL}/panel-robles`;
+            formulario.target = 'centro_de_mando';
+            formulario.style.display = 'none';
+            const campo = document.createElement('input');
+            campo.type = 'hidden';
+            campo.name = 'id_token';
+            campo.value = token;
+            formulario.appendChild(campo);
+            document.body.appendChild(formulario);
+            formulario.submit();
+            formulario.remove();
+        } catch (err) {
+            console.warn('[CentroDeMando] No se pudo abrir:', err);
+            ventana.close();
+            mostrarNotificacion('No pude abrir el Centro de Mando. Vuelve a iniciar sesión e inténtalo de nuevo.', '#f44336', 4000);
         }
     }
 
@@ -2506,7 +2577,7 @@
     const TEXTOS_COMPUERTA = {
         entrar: {
             titulo: 'Acceso al Rancho 🤠',
-            texto:  'Para platicar con Regina y usar la Red de Rescate, inicia sesión con tu cuenta de Google (Gmail). Es gratis y toma solo unos segundos. 🐾',
+            texto:  'La Red de Rescate está abierta para que cualquiera la consulte, sin cuenta. Tu cuenta de Google (Gmail) sirve para platicar con Regina y para publicar reportes. Es gratis y toma solo unos segundos. 🐾',
             boton:  'Iniciar sesión con Google'
         },
         vincular: {
@@ -3346,34 +3417,16 @@
         );
     }
 
-    async function guardarResumenFirestore(userId, resumen) {
-        if (!firebaseActivo || !firestore || !userId) return;
-        await firestore.collection('sesiones_regina').doc(userId).set({
-            nombre:                 resumen.nombre || 'Pariente',
-            mascota_nombre:         resumen.mascota_nombre || '',
-            mascota_especie:        resumen.mascota_especie || '',
-            ultimas_recomendaciones: resumen.ultimas_recomendaciones || '',
-            timestamp:              firebase.firestore.FieldValue.serverTimestamp()
-        });
-    }
-
     // Guarda el resumen de la sesión al cerrar la pestaña (lo llama el listener beforeunload del
     // script principal). keepalive deja que la petición termine aunque la página ya se esté cerrando.
+    // El resumen lo guarda el propio servidor en la cuenta del usuario (Firestore): el navegador ya no
+    // escribe la colección sesiones_regina.
     async function guardarResumenAlCerrar() {
         const userId = getUserId();
         if (!userId) return;
         if (document.querySelectorAll('.message').length <= 2) return;
         try {
-            const data = await postJSON('/guardar_resumen', { user_id: userId }, { keepalive: true, timeoutMs: 0 });
-            if (data.resumen && firebaseActivo) {
-                const partes = data.resumen.match(/Usuario: (.+?) \| Mascota: (.+?) llamado\/a (.+?) \| Recomendaciones anteriores: (.+)/);
-                if (partes) {
-                    await guardarResumenFirestore(userId, {
-                        nombre: partes[1], mascota_especie: partes[2],
-                        mascota_nombre: partes[3], ultimas_recomendaciones: partes[4]
-                    });
-                }
-            }
+            await postJSON('/guardar_resumen', { user_id: userId }, { keepalive: true, timeoutMs: 0 });
         } catch (err) {
             console.warn('[Resumen] No se pudo guardar el resumen de la sesión:', err);
         }
