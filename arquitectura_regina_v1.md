@@ -2,7 +2,7 @@
 
 > **Destinado a:** Vera, Elena y cualquier IA futura que tome el relevo de este ecosistema.
 > **Propósito:** Mapa técnico completo del sistema. Léelo de principio a fin antes de tocar una sola línea de código.
-> **Versión del documento:** V2026 — Diciembre 2026. Mesa Redonda V2026 (dos rondas): persistencia permanente en Firestore, sesión verificada con `verify_id_token`, Red de Rescate pública con CRUD de reportes en el servidor, `google-genai`, webhook idempotente y cuenta de servicio dedicada. Sustituye al plano V1266 (Mayo 2026), que describía SQLite.
+> **Versión del documento:** V2026 — Diciembre 2026. Mesa Redonda V2026 (tres rondas): persistencia permanente en Firestore, sesión verificada con `verify_id_token`, Red de Rescate pública con CRUD de reportes en el servidor, `google-genai`, webhook idempotente y firmado, cuenta de servicio dedicada, fotos aligeradas en el navegador, moderación multimodal de texto y foto, denuncias de la comunidad, bloqueo de autores, controles de costo (FinOps) y pruebas versionadas en `tests/`. Sustituye al plano V1266 (Mayo 2026), que describía SQLite.
 > **Generado por:** Claude Sonnet 5.5 (sobre el plano original de Claude Sonnet 4.6)
 
 ### Qué cambió respecto al plano V1266
@@ -29,6 +29,21 @@
 | `/moderate` y `/ilustrar` | Públicos | Exigen sesión (ID token) |
 | Identidad de Cloud Run | `robles-gateway-sa` (cuenta de uso general) | **`regina-valentina-sa`**, dedicada, con permisos mínimos (§7.5); el CI la conserva en cada despliegue |
 | Secreto de la voz (TTS) | Guardado con BOM (la limpieza vivía solo en el código) | Versión limpia en Secret Manager; la limpieza del código se conserva como doble seguro |
+
+### Qué cambió en la tercera ronda (fotos, moderación visual, denuncias, FinOps y pruebas)
+
+| Tema | Antes | Ahora |
+|------|-------|-------|
+| Subir una foto | El navegador mandaba el original (varios MB) y la pantalla decía «Subiendo foto… 0 %» mientras en realidad esperaba un **arranque en frío** de Cloud Run (a veces dos seguidos, ~30 s cada uno: el contenedor se levantaba una vez para el preflight de CORS y otra para la petición real) | La foto se **aligera en el navegador** (Canvas: lado mayor ≤ 1200 px, JPEG 0.86; una de 4.9 MB queda en ~180 KB en medio segundo), el navegador **despierta el servidor** con `GET /precalentar` mientras la persona escribe y la barra cuenta **etapas honestas** (§6.3, §6.9). La foto se guarda en Storage con caché inmutable de 1 año y las tarjetas la cargan con `loading="lazy"` |
+| Moderación de la foto | Solo se revisaba el texto (Claude Haiku) | **Una sola llamada multimodal** a `gemini-2.5-flash` con texto + foto, en paralelo con Haiku: la foto debe ser apta para todo público **y** coherente con un reporte de mascota; si no, cuarentena con la explicación en el campo de análisis IA (§6.3) |
+| Reportar contenido | No existía | **Denuncias de la comunidad**: cualquier cuenta de Google reporta un reporte ajeno (una vez por cuenta); con **5 cuentas distintas** el reporte pasa solo a cuarentena (§6.8) |
+| Autores abusivos | Solo se podía borrar el reporte | **Bloqueo de autores** por la administración (por uid), con la opción de ocultar o eliminar sus reportes; un autor bloqueado no puede publicar, editar ni reportar (§6.8) |
+| Panel de auditoría | Una lista de cuarentena | Pestañas **En cuarentena** (origen IA / denuncias / autor bloqueado, contadores y motivos) y **Autores bloqueados**; botones Aprobar, Bloquear Autor y Eliminar Definitivamente (§6.6) |
+| Gasto de las IA | Solo la cuota por usuario del chat; Gemini sin tope de tokens (65 536 por omisión) y con 90 s de espera; Claude con el tiempo por omisión del SDK (10 min, 2 reintentos) | **Controles FinOps** (§4.5): límite de frecuencia por usuario o IP en las rutas que cuestan, **tope de tokens de salida y de tiempo en toda llamada a una IA** (Gemini 8 192 tokens y 60 s; Claude 55 s con un reintento), tope de 4 000 caracteres por mensaje del chat y presupuestos con alertas por correo en los dos proyectos |
+| Concurrencia | `gunicorn --workers 1` (una petición a la vez por instancia) | `--workers 1 --threads 8` (worker `gthread`): varias peticiones por instancia sin duplicar memoria y con `min-instances=0` (§7.3) |
+| Webhook de Mercado Pago | Sin firma; `pago_real` lo declaraba el navegador; un 5xx de la API de MP se daba por entregado | Valida **`x-signature`** cuando existe `MERCADOPAGO_WEBHOOK_SECRET`; **marca `pago_real` él mismo** al confirmar el pago; un 5xx, 408 o 429 de la API de MP responde **503** para que MP reintente (§9) |
+| Pruebas | Fuera del repositorio | **`tests/`** versionado, con un solo comando: `python tests/run_all.py` (§7.6) |
+| Secreto de la voz (TTS) | Versión 3 (con BOM) todavía habilitada | La versión 3 quedó **deshabilitada**; la 4 (limpia) es la única activa |
 
 ---
 
@@ -77,21 +92,27 @@ Regina_Valentina_App/
 │
 ├── frontend/                        ← Servido por Firebase Hosting (CDN global)
 │   ├── index.html                   ← Chat principal (~3 440 líneas; todo-en-uno)
-│   ├── rescate.html                 ← Red de Rescate (~5 220 líneas): feed público en vivo; publicar, editar y eliminar con Google (vía backend)
+│   ├── rescate.html                 ← Red de Rescate (~6 080 líneas): feed público en vivo; publicar con foto aligerada, editar, eliminar, reportar y auditar con Google (vía backend)
 │   ├── terminos.html                ← Términos y Condiciones (615 líneas)
 │   ├── manifest.json                ← PWA manifest (nombre, íconos, display)
 │   └── ReginaValentinaRostro.png   ← Foto de Regina (og:image, branding)
 │
 ├── backend/
-│   ├── app.py                       ← Servidor Flask completo (~2 180 líneas) incl. Firestore y el CRUD de la Red de Rescate
+│   ├── app.py                       ← Servidor Flask completo (~2 980 líneas) incl. Firestore, el CRUD de la Red de Rescate, denuncias, bloqueos, moderación multimodal y el control de frecuencia
 │   ├── requirements.txt             ← 46 líneas de dependencias (fijadas, salvo gunicorn y anthropic)
-│   ├── Dockerfile                   ← Imagen python:3.11-slim, gunicorn, puerto 8080
+│   ├── Dockerfile                   ← Imagen python:3.11-slim, gunicorn gthread (1 worker × 8 hilos), puerto 8080
 │   ├── .env.example                 ← Plantilla de variables de entorno (sin secretos)
 │   └── .gcloudignore                ← Excluye .env, venv, __pycache__ del build
 │
 ├── .github/workflows/
 │   ├── deploy-backend.yml           ← CI/CD: Cloud Run con cuenta de servicio dedicada y min-instances=0 (trigger: backend/**)
 │   └── deploy-frontend.yml          ← CI/CD: Firebase Hosting (trigger: frontend/**, firebase.json, .firebaserc)
+│
+├── tests/                           ← Pruebas versionadas (ver tests/README.md y §7.6): `python tests/run_all.py`
+│   ├── run_backend_tests.py         ← Batería del backend (~570 verificaciones) contra Firestore real, en colecciones aisladas
+│   ├── test_rules.py                ← Reglas de Firestore y de Storage (81 casos, solo evalúa)
+│   ├── check_js.js · run_all.py · testlib.py · requirements.txt
+│   └── e2e/                         ← Chrome real (puppeteer-core): run_rescate.js, run_prod_smoke.js (producción), lib.js
 │
 ├── firebase.json                    ← Hosting (rewrite SPA, COOP, caché) + referencia a reglas de Firestore y Storage
 ├── firestore.rules                  ← Reglas de seguridad de Cloud Firestore (NO las despliega el CI)
@@ -103,8 +124,8 @@ Regina_Valentina_App/
 ```
 
 ### Convenciones clave
-- **Todo el frontend está en archivos HTML monolíticos** (CSS + JS inline). No hay bundler, no hay `node_modules`. Esta decisión reduce la fricción operacional y permite iteraciones ultrarrápidas.
-- **El backend es un solo `app.py`** con todos los endpoints y la lógica de negocio. Ya pasa de las ~2 000 líneas (hoy ~2 180): dividirlo en Blueprints Flask es el siguiente paso recomendado (ver Roadmap).
+- **Todo el frontend está en archivos HTML monolíticos** (CSS + JS inline). No hay bundler ni `node_modules` en el frontend (las pruebas de navegador de `tests/e2e` sí usan `npm`, pero su `node_modules` no se versiona). Esta decisión reduce la fricción operacional y permite iteraciones ultrarrápidas.
+- **El backend es un solo `app.py`** con todos los endpoints y la lógica de negocio. Ya pasa de las ~2 000 líneas (hoy ~2 980): dividirlo en Blueprints Flask es el siguiente paso recomendado (ver Roadmap).
 - **No hay base de datos en el repositorio.** El archivo `base_robles_v3.sqlite` ya no existe; el estado vive en Firestore.
 
 ---
@@ -171,9 +192,11 @@ Base `(default)`, ubicación `us-central1`, modo Native. El backend entra con cr
 | `buzon` | id automático | Sugerencias y quejas | **Backend** |
 | `pagos_mp` | `payment_id` de Mercado Pago | Pagos aprobados ya procesados (idempotencia del webhook) | **Backend** |
 | `red_rescate` | clave del reporte (`r` + 24 hex) | Reportes de mascotas perdidas/encontradas | **Backend** (`/rescate/reportes`); el navegador solo la **lee** |
+| `rescate_denuncias` | clave del reporte | Resumen de denuncias (`total`, `pendientes`, `motivos`, `ultima`, `revisadas`…) y, en la subcolección `denunciantes/{uid}`, una denuncia por cuenta (`motivo`, `fecha`) | **Backend** (solo servidor: los navegadores no la leen) |
+| `rescate_bloqueados` | uid del autor | Autores bloqueados por la administración (`nombre`, `motivo`, `accion`, `reportes_afectados`, `bloqueado_por_uid`, `bloqueado_en`) | **Backend** (solo servidor) |
 | `suscriptores_blog` | id automático | Newsletter (correo + fecha) | **Navegador** (blog, solo crear, bajo reglas) |
 
-Las cinco colecciones del backend (`usuarios`, `cupones`, `articulos_blog`, `buzon`, `pagos_mp`) están **cerradas a los navegadores** por la regla final de "denegar todo". `red_rescate` es de **lectura pública** y solo la escribe el backend; `suscriptores_blog` es la única colección en la que un navegador escribe (solo crear). El backend no toca `suscriptores_blog`.
+Las siete colecciones exclusivas del backend (`usuarios`, `cupones`, `articulos_blog`, `buzon`, `pagos_mp`, `rescate_denuncias`, `rescate_bloqueados`) están **cerradas a los navegadores** por la regla final de "denegar todo". `red_rescate` es de **lectura pública** y solo la escribe el backend; `suscriptores_blog` es la única colección en la que un navegador escribe (solo crear). El backend no toca `suscriptores_blog`.
 
 Archivos de seguridad (versionados en la raíz del repo):
 
@@ -213,10 +236,12 @@ Frontend (enviarMensaje → postJSON)
 
 Backend (app.py → /chat, decorador @requiere_sesion)
   │
-  ├─  1. Valida el ID token → uid y correo verificados (g.sesion)
+  ├─  1. Valida el ID token → uid y correo verificados (g.sesion); aplica el límite de frecuencia (§4.5) y rechaza
+  │      mensajes de más de 4 000 caracteres (400 `mensaje_largo`) antes de gastar un solo token
   ├─  2. Carga usuarios/{uid} (lo crea si no existe)
   ├─  3. Cuenta vetada → mensaje de acceso denegado; VIP vencido → se apaga
-  ├─  4. Mensaje especial __PAGO_CONFIRMADO__ → marca pago_real y responde (ver §9)
+  ├─  4. Mensaje especial __PAGO_CONFIRMADO__ → refresca el estado VIP y completa `pago_real` solo si el webhook ya
+  │      registró un pago a nombre de esta cuenta (el texto por sí solo no declara nada; ver §9)
   ├─  5. Cuota: 3 mensajes de prueba (LIMITE_GRATIS) salvo VIP o Director.
   │      Si se acabó → { status:'quota_exceeded', payment_link_day, payment_link_month }
   ├─  6. Construye el prompt: estado [PRUEBA]/[PREMIUM] + nombre + memoria
@@ -226,7 +251,7 @@ Backend (app.py → /chat, decorador @requiere_sesion)
   │      (Claude acepta jpeg/png/gif/webp de hasta 5 MB en base64; si no, analiza Gemini)
   ├─  8. Selecciona LLM según cerebro_llm:
   │       "gemini"  → google-genai (gemini-2.5-flash)               ← por defecto
-  │       "claude"  → anthropic.Anthropic (claude-sonnet-4-6, max_tokens 1500)
+  │       "claude"  → anthropic.Anthropic (claude-sonnet-4-6, max_tokens 1500, espera máx. 55 s)
   │      Si el modelo falla → 503 { error:'llm_no_disponible', response: aviso amable }
   ├─  9. Etiquetas de puntos: [LOGRO: …] y [PREMIO: …] → user.sumar(pts_X, n)  (ver §5)
   ├─ 10. Retira las etiquetas del texto ANTES de responder, guardar historial y sintetizar voz
@@ -247,9 +272,9 @@ Frontend
 
 El usuario puede cambiar de modelo en el panel de ajustes (`sel-cerebro-llm`). El valor se envía en cada request; el backend no guarda el modelo elegido entre requests. Ambos modelos reciben **exactamente el mismo prompt**, garantizando consistencia de personalidad.
 
-Modelos en uso (no cambiarlos sin pedirlo): chat `gemini-2.5-flash` y `claude-sonnet-4-6`; moderación de la Red de Rescate `claude-haiku-4-5-20251001`; voz `es-US-Journey-F` y `es-US-Neural2-A`.
+Modelos en uso (no cambiarlos sin pedirlo): chat `gemini-2.5-flash` y `claude-sonnet-4-6`; moderación de la Red de Rescate: texto con `claude-haiku-4-5-20251001` y texto + foto con `gemini-2.5-flash` (§6.3); voz `es-US-Journey-F` y `es-US-Neural2-A`.
 
-Gemini se invoca desde un solo punto, `gemini_generar(contenido)` (un texto, o texto + fotos), sobre un cliente `google-genai` que se crea de forma perezosa en la primera llamada (`gemini_cliente()`) y con un tope de espera de 90 s (por debajo de los 120 s de gunicorn y de Cloud Run). Si el modelo devuelve una respuesta vacía o bloqueada se lanza `ValueError`, igual que hacía `.text` en el SDK anterior, y cada ruta conserva su manejo de error de siempre (en el chat, 503 `llm_no_disponible`). Lo usan el chat (con o sin foto), `/guardar_resumen` y la generación de artículos del blog.
+Gemini se invoca desde un solo punto, `gemini_generar(contenido)` (un texto, o texto + fotos), sobre un cliente `google-genai` que se crea de forma perezosa en la primera llamada (`gemini_cliente()`) y con un tope de espera de 60 s y un solo intento (por debajo de los 120 s de gunicorn y de Cloud Run) y un **tope de tokens de salida** (8 192 el chat y el análisis de fotos, 6 144 los artículos del blog y 1 024 el resumen de sesión; §4.5). Si el modelo devuelve una respuesta vacía o bloqueada se lanza `ValueError`, igual que hacía `.text` en el SDK anterior, y cada ruta conserva su manejo de error de siempre (en el chat, 503 `llm_no_disponible`). Lo usan el chat (con o sin foto), `/guardar_resumen` y la generación de artículos del blog.
 
 ### 4.3 Variables de entorno del backend (Cloud Run + Secret Manager)
 
@@ -265,6 +290,11 @@ AUTOPILOTO_KEY            → OPCIONAL. Clave para que un programador externo de
 SECRET_KEY                → Reservada (secreto JWT_SECRET): hoy ninguna ruta la lee (el servicio la tiene configurada)
 RESCATE_ADMINS            → OPCIONAL. Correos (separados por comas) de administradores de la Red de Rescate
                             ADEMÁS del Director; su correo debe estar VERIFICADO (ver §6.3 y §6.4).
+MERCADOPAGO_WEBHOOK_SECRET   → OPCIONAL. «Clave secreta» de Webhooks en Mercado Pago (Tus integraciones → Webhooks →
+                            Configurar notificaciones). Con ella el webhook valida la cabecera x-signature de cada
+                            aviso (HMAC-SHA256). Sin ella el webhook funciona como siempre. Alta paso a paso en §9.2.
+MERCADOPAGO_WEBHOOK_ESTRICTO → OPCIONAL. Con "1" se rechaza (401) todo aviso SIN firma. Actívalo solo cuando todas
+                            las notificaciones de tu cuenta ya traigan x-signature.
 ```
 
 Firestore y Firebase Auth **no llevan variable**: usan las credenciales de la cuenta de servicio (§3.4).
@@ -275,13 +305,14 @@ Firestore y Firebase Auth **no llevan variable**: usan las credenciales de la cu
 >
 > **Lo mismo vale para `TTS_API_KEY`:** el secreto de la voz también se guardó con BOM y Google lo rechazaba como `API key not valid` (la voz premium caía en silencio a la voz nativa del navegador). Ahora se lee como `(os.environ.get('TTS_API_KEY') or '').replace('\ufeff', '').strip()`. Si agregas otro secreto, aplícale la misma limpieza.
 
-> **Secretos ya limpios.** El secreto `GOOGLE_TTS_API_KEY` de Secret Manager tiene una versión nueva y limpia (versión 4: 39 bytes, sin BOM, con la forma de una llave de Google); la versión anterior con BOM sigue guardada por si hay que volver atrás. La limpieza del código se **conserva igualmente** como doble seguro: si alguien vuelve a guardar el secreto desde Windows, la voz premium no se rompe. El secreto de Mercado Pago **no** se tocó (su limpieza en código es la que lo mantiene vivo).
+> **Secretos ya limpios.** El secreto `GOOGLE_TTS_API_KEY` de Secret Manager tiene una versión nueva y limpia (versión 4: 39 bytes, sin BOM, con la forma de una llave de Google); la versión 3 (con BOM) quedó **deshabilitada** (no destruida: `gcloud secrets versions enable 3 --secret=GOOGLE_TTS_API_KEY --project=academia-robles-cloudrun` la reactivaría) y la voz premium se comprobó después de deshabilitarla. La limpieza del código se **conserva igualmente** como doble seguro: si alguien vuelve a guardar el secreto desde Windows, la voz premium no se rompe. El secreto de Mercado Pago **no** se tocó (su limpieza en código es la que lo mantiene vivo).
 
 ### 4.4 Mapa de rutas del backend
 
 | Ruta | Método | Quién puede llamarla |
 |------|--------|----------------------|
 | `/` | GET | Pública (indicador de que el servicio está en línea) |
+| `/precalentar` | GET | Pública y **simple** (sin cabeceras especiales: no provoca preflight de CORS). Despierta la instancia y carga los SDK; no toca Firestore, Storage ni ninguna IA. Tope por IP |
 | `/registro_google` | POST | Sesión |
 | `/chat` | POST | Sesión |
 | `/guardar_resumen` | POST | Sesión |
@@ -296,13 +327,64 @@ Firestore y Firebase Auth **no llevan variable**: usan las credenciales de la cu
 | `/rescate/reportes` | POST | Sesión con **Google vinculado** (publicar; ver §6.3) |
 | `/rescate/reportes/<id>` | PATCH, PUT, DELETE | El autor del reporte o un administrador de la Red (§6.3) |
 | `/rescate/reportes/<id>/aprobar` | POST | Administrador de la Red (§6.6) |
+| `/rescate/reportes/<id>/denunciar` | POST | Sesión con **Google vinculado**, sobre un reporte ajeno y publicado (§6.8) |
+| `/rescate/admin/bloquear`, `/rescate/admin/desbloquear` | POST | Administrador de la Red (§6.8) |
+| `/rescate/admin/bloqueados` | GET | Administrador de la Red (§6.8) |
 | `/webhook` | POST, GET | Mercado Pago (cada pago se verifica contra la API de MP y se procesa una sola vez; ver §9) |
 | `/blog`, `/blog/<slug>` | GET | Pública |
 | `/panel-robles` | GET, POST | GET → 403; POST con `id_token` de administrador |
 | `/admin/crear_codigo`, `hacer_premium`, `banear`, `desbanear`, `purgar_fantasmas`, `borrar_articulo`, `generar_articulo`, `exportar_csv` | POST (CSV: GET) | Administrador (Bearer) |
 | `/admin/autopiloto_blog` | POST | Clave `AUTOPILOTO_KEY` **o** sesión de administrador |
 
-CORS: solo `reginavalentina.com`, `www.reginavalentina.com` y `localhost`/`127.0.0.1`; cabeceras permitidas `Content-Type` y `Authorization`; métodos GET, POST, PUT, PATCH, DELETE y OPTIONS (el preflight de PATCH y DELETE se probó).
+CORS: solo `reginavalentina.com`, `www.reginavalentina.com` y `localhost`/`127.0.0.1`; cabeceras permitidas `Content-Type` y `Authorization`; métodos GET, POST, PUT, PATCH, DELETE y OPTIONS (el preflight de PATCH y DELETE se probó). Las rutas que cuestan dinero responden **429 `demasiadas_peticiones`** al pasarse de su límite (§4.5).
+
+### 4.5 Control de frecuencia y de costo (FinOps)
+
+Cada llamada a Claude, Gemini o Google TTS cuesta dinero y el servicio escala a cero (`min-instances=0`). El control es **ligero, sin infraestructura nueva y sin costo**:
+
+**Límite de frecuencia** (decorador `@limitar(...)`, clase `LimiteDeFrecuencia`): ventana deslizante **en memoria**, por usuario (uid del token) o, en las rutas públicas, por IP (el extremo derecho de `X-Forwarded-For`, el que añade Cloud Run). No consulta Firestore. Es **por instancia** (como mucho 5, ver `maxScale`) y se reinicia en cada arranque en frío: es un freno de seguridad contra bucles, scripts y cuentas abusivas, **no una cuota de facturación** (esa sigue siendo la cuota del chat y los presupuestos de abajo). Al pasarse responde `429 { error, response, codigo: 'demasiadas_peticiones', reintentar_en }` con la cabecera `Retry-After`; el texto amable viaja también en `response` para que el chat lo muestre. Se apaga con `RATE_LIMIT_ACTIVO = False`.
+
+| Regla | Ventana corta | Ventana larga |
+|-------|---------------|---------------|
+| `/chat` | 12 por minuto | 150 por hora |
+| `/ilustrar` | 4 por minuto | 30 por hora |
+| `/moderate` | 6 por minuto | 60 por hora |
+| `/payment_links` | 6 por minuto | 30 por hora |
+| `/guardar_resumen` y `/admin/generar_articulo` | 3 por minuto | 20 por hora |
+| `/canjear_codigo` (también frena adivinar códigos) | 10 por 10 min | 40 por día |
+| `/feedback` (por IP) | 5 por 10 min | 20 por día |
+| `/admin/autopiloto_blog` (por IP) | 3 por 10 min | 12 por día |
+| `/precalentar` (por IP) | 10 por minuto | 120 por hora |
+| `/blog`, `/blog/<slug>` (por IP) | 60 por minuto | — |
+| `POST /rescate/reportes` | 5 por 10 min | 20 por día |
+| `PATCH` y `DELETE /rescate/reportes/<id>` | 20 por 10 min | 100 por día |
+| `/rescate/reportes/<id>/aprobar` | 60 por 10 min | — |
+| `/rescate/reportes/<id>/denunciar` | 10 por 10 min | 40 por día |
+| `/rescate/admin/bloquear` y `desbloquear` | 10 por 10 min | — |
+| `/rescate/admin/bloqueados` | 30 por 10 min | — |
+
+**Topes de salida y de espera en cada llamada a una IA** (ninguna queda abierta sin límite, y ninguna se reintenta en bucle):
+
+| Llamada | Tope de tokens de salida | Espera máxima |
+|---------|--------------------------|---------------|
+| Chat con Claude Sonnet 4.6 | `max_tokens` 1 500 | 55 s, un reintento |
+| Moderación de texto (Claude Haiku 4.5) | `max_tokens` 200 | 25 s, un reintento |
+| Chat y análisis de foto con Gemini 2.5 Flash | 8 192 | 60 s, un intento |
+| Artículos del blog (Gemini) | 6 144 | 60 s, un intento |
+| Resumen de sesión (Gemini) | 1 024 | 60 s, un intento |
+| Moderación multimodal (Gemini, texto + foto) | `max_output_tokens` 700, `temperature` 0, `thinking_budget` 0 | 30 s por intento, 2 intentos |
+| Voz premium (Google Cloud TTS) | — | 10 s |
+
+Además, un mensaje del chat no puede pasar de **4 000 caracteres** (`MAX_CARACTERES_MENSAJE`), el historial guardado se recorta (14 mensajes de 1 200 caracteres como máximo; al modelo viajan los últimos 8 turnos de 300 caracteres) y la subida de una foto está acotada a 8 MB. **No hay hilos ni tareas en segundo plano:** el único grupo de hilos (`hilos_de_trabajo`, 8 como máximo) corre tareas de UNA petición y se espera dentro de ella.
+
+**Presupuestos y alertas (fuera del repositorio, estado al 2026-12-07; solo herramientas gratuitas de Google Cloud, sin exportaciones de facturación con costo):**
+
+| Proyecto | Presupuesto | Umbrales con aviso por correo |
+|----------|-------------|-------------------------------|
+| `academia-robles-cloudrun` (Cloud Run, Secret Manager) | 2 500 MXN | 50 %, 80 % y 100 % (además de una notificación a Pub/Sub) |
+| `regina-valentina-app` (Firebase) | 350 MXN | 50 %, 80 %, 90 % y 100 % |
+
+Se consultan con `gcloud billing budgets list --billing-account=<id> --billing-project=academia-robles-cloudrun` (la API de Budgets está habilitada solo en `academia-robles-cloudrun`; no se habilitó nada más). Revisión: Facturación → *Informes* (`https://console.cloud.google.com/billing/<id-de-la-cuenta>/reports`) y *FinOps Hub* (`https://console.cloud.google.com/billing/optimize`, eligiendo la cuenta); los permisos para abrirlos se comprobaron con `testIamPermissions`. **Recordatorio:** la factura de **Anthropic** no pasa por Google Cloud; hay que vigilar su consola (`console.anthropic.com`) por separado.
 
 ---
 
@@ -424,26 +506,41 @@ Esto funciona también dentro de los navegadores integrados de WhatsApp, Faceboo
 | `PATCH` o `PUT /rescate/reportes/<id>` | El autor (uid del token = `publicado_por_uid`) o un administrador | Edición parcial: nombre, especie, estado (`perdido`/`encontrado`), alcaldía, descripción, contacto, foto nueva o `quitar_foto` |
 | `DELETE /rescate/reportes/<id>` | El autor o un administrador | Borra la foto de Storage y luego el documento |
 | `POST /rescate/reportes/<id>/aprobar` | Administrador de la Red | Libera un reporte en cuarentena |
+| `POST /rescate/reportes/<id>/denunciar` | Sesión con Google vinculado | Denuncia un reporte ajeno (§6.8) |
+| `POST /rescate/admin/bloquear` · `desbloquear` y `GET /rescate/admin/bloqueados` | Administrador de la Red | Bloqueo de autores (§6.8) |
 
 ```
 Usuario llena el formulario (nombre, especie, estado, alcaldía, descripción, contacto, foto opcional)
   │
-  ├─ 1. Validación local de los campos (antes de pedir cuenta o juramento)
-  ├─ 2. requestAccess()  → sesión de Google (si no hay, abre el diálogo; si la cierra, se cancela sin error)
-  ├─ 3. ensureOath()     → Juramento de la Comunidad (UNA vez por dispositivo, justo antes de publicar;
+  ├─ 0. En cuanto muestra intención de usar el servidor (empieza a escribir, elige una foto, toca Editar) el navegador
+  │      llama a GET /precalentar: la instancia de Cloud Run despierta MIENTRAS la persona escribe (§6.9)
+  ├─ 1. Foto: se ALIGERA en el navegador (§6.9) y se muestra la vista previa con «Aligerada: 4.9 MB → 182 KB · 1200×900 px»
+  ├─ 2. Validación local de los campos (antes de pedir cuenta o juramento)
+  ├─ 3. requestAccess()  → sesión de Google (si no hay, abre el diálogo; si la cierra, se cancela sin error)
+  ├─ 4. ensureOath()     → Juramento de la Comunidad (UNA vez por dispositivo, justo antes de publicar;
   │                         clave localStorage `rescate_juramento_aceptado`; se puede declinar)
-  └─ 4. publishReport()  → POST /rescate/reportes   (FormData: campos + `clave` + `foto`; XHR con barra de avance)
+  └─ 5. publishReport()  → POST /rescate/reportes   (FormData: campos + `clave` + `foto`; XHR con barra de avance)
         │
-        Backend (rescate_crear, @requiere_sesion):
-        ├─ exige 'google.com' en las identidades del token (403 `requiere_google`) y valida los campos
-        │   (listas de especie/estado, las 16 alcaldías, topes 60/600/120, texto limpio de caracteres de control)
+        Backend (rescate_crear, @requiere_sesion; límite 5 por 10 min y 20 por día):
+        ├─ exige 'google.com' en las identidades del token (403 `requiere_google`), que la cuenta no esté bloqueada
+        │   (403 `cuenta_bloqueada`) y valida los campos (listas de especie/estado, las 16 alcaldías, topes 60/600/120,
+        │   texto limpio de caracteres de control)
         ├─ idempotencia: el id del documento es la `clave` que generó el navegador (r + 24 hex); si la red se corta
         │   y se reintenta con los mismos datos se devuelve el reporte ya guardado (`ya_existia`) en vez de duplicarlo
-        ├─ moderación en el servidor: Claude Haiku 4.5 revisa nombre, especie, descripción y contacto
-        │     aprueba → `estado_moderacion = 'publicado'` · rechaza → `'cuarentena'` (+ `motivo_ia`)
-        │     si la IA no responde → se publica (fail-open) pero queda `moderado = false` para poder revisarlo
+        ├─ revisión con IA y subida de la foto A LA VEZ (la espera es la de la más lenta, no la suma):
+        │     · sin foto → Claude Haiku 4.5 revisa nombre, especie, descripción y contacto
+        │     · con foto → Haiku (texto) y UNA llamada multimodal a gemini-2.5-flash (texto + foto) corren en paralelo;
+        │       el reporte se publica solo si pasan las dos: el texto cumple las normas, la foto es apta para todo
+        │       público Y es coherente con un reporte genuino de mascota perdida o encontrada
+        │     aprueba → `estado_moderacion = 'publicado'` · rechaza → `'cuarentena'`, con `origen_cuarentena = 'ia'` y la
+        │     explicación en `motivo_ia`, que el panel de auditoría muestra («Texto: …», «Foto no apta para todo público: …»,
+        │     «Foto incoherente con un reporte de mascota: …»)
+        │     si la IA no responde sobre el TEXTO → se publica (fail-open) pero queda `moderado = false` para poder revisarlo
+        │     una FOTO que la IA no pudo revisar (error, filtros de seguridad de Gemini, respuesta incompleta) NUNCA se
+        │     publica: cuarentena con «No se pudo revisar la foto automáticamente…» (una imagen explícita no se deshace)
         ├─ foto opcional: se identifica por sus bytes (JPEG, PNG, WEBP o GIF; HEIC no) y pesa ≤ 8 MB;
-        │   se guarda como `red_rescate/<id>-<sufijo aleatorio>.<ext>` (`if_generation_match=0`, caché inmutable de 1 año)
+        │   se guarda como `red_rescate/<id>-<sufijo aleatorio>.<ext>` (`if_generation_match=0`) con
+        │   `Cache-Control: public, max-age=31536000, immutable` (el nombre cambia con cada foto, así que es seguro)
         │   Si Storage falla → 503 `foto_no_disponible` y el navegador ofrece "Publicar sin foto" (el formulario se conserva)
         └─ Firestore  red_rescate/{id}.create(...)   (los mismos 17 campos de siempre; ver §8.4)
               ├─ estado_moderacion = 'publicado'  → visible para todos
@@ -455,11 +552,11 @@ Usuario llena el formulario (nombre, especie, estado, alcaldía, descripción, c
 - **Editar** reutiliza el panel de publicación: banner "Editando: …", título "Editar reporte", botón **Guardar cambios**, **Cancelar edición**, datos y foto actuales cargados (la foto se puede cambiar o quitar, con "Deshacer"). Solo se envía lo que cambió respecto al reporte original. Si el usuario escribía un reporte nuevo, ese borrador se guarda y se restaura al terminar. Cancelar con cambios pide confirmar.
 - **Cambio rápido de estado** envía `PATCH {estado}` y actualiza la tarjeta al instante; los botones de esa tarjeta quedan deshabilitados mientras el servidor trabaja (un doble toque envía una sola petición) y el foco de teclado vuelve al mismo botón cuando termina. Si ese reporte está abierto en edición, el campo Estado del panel se pone al día.
 - **Eliminar** abre un aviso de confirmación (no el `confirm()` nativo): el foco inicial cae en "Cancelar", Tab no se escapa del aviso y Escape o tocar fuera cancelan. El servidor borra primero la foto (si Storage falla, el reporte sigue en pie y se puede reintentar) y luego el documento.
-- **Moderación al editar:** si cambia el nombre, la descripción o el contacto, el texto resultante vuelve a pasar por Claude Haiku y su veredicto manda: un texto rechazado manda el reporte a cuarentena (sale del feed) y uno aprobado puede liberar un reporte que estaba en cuarentena (por ejemplo, cuando el autor corrige lo que se rechazó). Si la IA **no responde**, se conserva el estado de moderación que ya tenía —una falla de la IA nunca publica un reporte que estaba en cuarentena— y el reporte queda con `moderado = false`. Cambiar solo especie, estado o alcaldía no vuelve a moderar.
+- **Moderación al editar:** si cambia el nombre, la descripción o el contacto, el texto resultante vuelve a pasar por Claude Haiku; si se cambia la **foto**, se revisa de nuevo con Gemini (texto + foto), y si solo cambia la foto Haiku no se vuelve a pagar (el texto ya estaba revisado, pero Gemini lo lee junto con la foto nueva). Su veredicto manda: un reporte rechazado va a cuarentena (sale del feed) y uno aprobado puede liberar un reporte que estaba en cuarentena **por la IA** (por ejemplo, cuando el autor corrige lo que se rechazó). Una cuarentena por **denuncias** o por **bloqueo del autor** solo la levanta la administración: editar no la salta. Si la IA **no responde** sobre el texto, se conserva el estado que ya tenía —una falla de la IA nunca publica un reporte que estaba en cuarentena— y el reporte queda con `moderado = false`; una foto nueva que no se pudo revisar va a cuarentena. Cambiar solo especie, estado o alcaldía no vuelve a moderar.
 - **Fotos:** al reemplazar se sube la nueva, se guarda el documento y **después** se borra la anterior, así que un fallo intermedio nunca deja el reporte sin foto (si lo que falla es el borrado de la anterior, queda una línea de advertencia en el log y una foto huérfana sin efecto). Solo se borran objetos del bucket del proyecto bajo `red_rescate/`, nunca una dirección externa.
 - **Ediciones simultáneas:** el servidor guarda con `last_update_time` del documento leído; si otra edición ganó (otra pestaña, o autor y administración a la vez) responde **409 `conflicto`** y limpia la foto recién subida.
 - **Quién es administrador de la Red** (para editar/borrar/aprobar reportes ajenos): el Director (correo verificado), los correos verificados listados en la variable de entorno `RESCATE_ADMINS` (separados por comas) y las cuentas con `usuarios/{uid}.is_admin = true`. El administrador no ve botones de autor en reportes ajenos: modera desde el panel de auditoría (§6.6).
-- Los errores del servidor llegan al usuario en español (`{error, codigo}`): `datos_invalidos` (400), `requiere_google`, `no_autorizado` (403), `no_existe` (404), `conflicto` (409), `foto_grande` (413), `foto_invalida` (415), `foto_no_disponible` (503), `sesion_invalida` (401).
+- Los errores del servidor llegan al usuario en español (`{error, codigo}`): `datos_invalidos`, `no_autobloqueo` (400), `sesion_invalida` (401), `requiere_google`, `no_autorizado`, `cuenta_bloqueada`, `no_autodenuncia`, `no_bloquear_admin` (403), `no_existe`, `no_bloqueado` (404), `conflicto`, `ya_denunciado`, `no_publicado` (409), `foto_grande` (413), `foto_invalida` (415), `demasiadas_peticiones` (429), `foto_no_disponible` (503).
 
 ### 6.4 Seguridad: reglas de Firestore y de Storage
 
@@ -480,7 +577,7 @@ Como todas las escrituras las hace el backend con credenciales de servicio (no p
 
 **Índice:** `firestore.indexes.json` define el compuesto `activo ↑ · estado_moderacion ↑ · fecha ↓`, que la consulta del feed (`limit 120`) necesita.
 
-> **Reglas probadas.** Las reglas se evaluaron con la API de pruebas de Firebase Rules (52 casos: lectura pública, cuarentena, ninguna escritura desde el navegador para visitante, autor, sesión sin Google y administrador, suscripciones, colecciones del backend cerradas, fotos y carpetas ajenas). Esas pruebas viven fuera del repositorio.
+> **Reglas probadas.** Las reglas se evaluaron con la API de pruebas de Firebase Rules (81 casos: lectura pública, cuarentena, ninguna escritura desde el navegador para visitante, autor, sesión sin Google y administrador, suscripciones, colecciones del backend cerradas, fotos y carpetas ajenas). Esas pruebas viven en el repositorio (`tests/test_rules.py`, §7.6). Las colecciones nuevas `rescate_denuncias` y `rescate_bloqueados` quedan cerradas a los navegadores por la regla final de «denegar todo»: **en la tercera ronda no hizo falta cambiar ni volver a desplegar `firestore.rules` ni `storage.rules`**.
 
 > **Lista de administradores en cuatro sitios:** `ADMIN_EMAILS` en `frontend/rescate.html` (muestra el botón de auditoría), `esAdmin()` en `firestore.rules` (lee la cuarentena), y en `backend/app.py` el `DIRECTOR_EMAIL`, la variable `RESCATE_ADMINS` y el campo `is_admin` (moderan de verdad). **Un correo que esté en los dos primeros pero no en el backend puede ver la cuarentena y pulsar Aprobar, y el servidor le responderá 403**: agrégalo a `RESCATE_ADMINS` (o márcalo `is_admin`) para que pueda moderar.
 
@@ -495,11 +592,63 @@ Mucha gente llega desde un enlace compartido y abre la página dentro de la app 
 
 ### 6.6 Panel de auditoría (administradores)
 
-Los administradores ven un botón de auditoría en `rescate.html`: lista los reportes en cuarentena (lectura directa de Firestore, que las reglas permiten solo a administradores) y permite **aprobar** (`approvePost` → `POST /rescate/reportes/<id>/aprobar`: pasa a `publicado` y registra `aprobado_por` / `aprobado_en`) o **eliminar** (`deletePost` → aviso de confirmación → `DELETE /rescate/reportes/<id>`, que borra también la foto). Las dos acciones las ejecuta el backend después de verificar el ID token y que la cuenta sea administradora de la Red (§6.3): el botón oculto no es la seguridad.
+Los administradores ven un botón de auditoría en `rescate.html` que abre el **Panel de Auditoría IA** con dos pestañas:
+
+- **En cuarentena** (lectura directa de Firestore, que las reglas permiten solo a administradores). Cada ficha lleva una insignia de **origen** —`IA` (la moderación automática: su explicación aparece en el cuadro «Análisis IA»), `Denuncias` (la comunidad: cuántas cuentas distintas y el desglose de motivos, p. ej. «Spam o publicidad ×2, Reporte falso ×1») o `Autor bloqueado`—, y se puede filtrar por origen. Botones: **Aprobar** (`approvePost` → `POST /rescate/reportes/<id>/aprobar`: pasa a `publicado`, queda marcado como **revisado por la administración** —`aprobado_por: 'administrador'`, `revisado_por_admin`— y sus denuncias previas se dan por revisadas, así que **no vuelve a ocultarse** por esas mismas denuncias), **Bloquear Autor** (con aviso de confirmación; §6.8) y **Eliminar Definitivamente** (`deletePost` → aviso de confirmación → `DELETE /rescate/reportes/<id>`, que borra también la foto y las denuncias).
+- **Autores bloqueados**: vista compacta con nombre, motivo, acción aplicada, reportes afectados y fecha, con el botón **Desbloquear** (§6.8).
+
+Todas las acciones las ejecuta el backend después de verificar el ID token y que la cuenta sea administradora de la Red (§6.3): el botón oculto no es la seguridad.
 
 ### 6.7 Régimen Legal (Cláusula 10 de Términos)
 
 `rescate.html` opera bajo una exención de responsabilidad robusta: la plataforma es un **canal pasivo de información**, no una agencia de rescate. Robles Bienestar no garantiza recuperación ni responde por fraudes entre usuarios. La responsabilidad máxima está contractualmente capeada al último pago del usuario o $0, lo que sea mayor.
+
+### 6.8 Denuncias de la comunidad y bloqueo de autores
+
+**Reportar (cualquier cuenta de Google, sobre reportes ajenos).** Cada tarjeta ajena lleva un enlace discreto «Reportar»; a quien no tiene sesión se le invita a entrar con Google al enviar. Abre un aviso con seis motivos —Spam o publicidad, Venta o cobro por el animal, Reporte falso o engañoso, Contenido ofensivo, Foto inapropiada o ajena y Otro motivo— y un botón de confirmar; envía `POST /rescate/reportes/<id>/denunciar {motivo}` y, al terminar, la tarjeta queda marcada como ya reportada.
+
+Reglas del servidor (`registrar_denuncia_atomica`: UNA transacción, hasta 10 intentos):
+
+| Situación | Respuesta |
+|-----------|-----------|
+| Sin sesión de Google | 403 `requiere_google` |
+| Autor bloqueado | 403 `cuenta_bloqueada` |
+| Reporte propio | 403 `no_autodenuncia` |
+| Reporte inexistente | 404 `no_existe` |
+| Reporte que ya está en cuarentena | 409 `no_publicado` («Ese reporte ya está en revisión. ¡Gracias por avisar!») |
+| La misma cuenta otra vez | 409 `ya_denunciado` (el documento se llama como su uid: una denuncia por cuenta) |
+| Motivo que no está en la lista | 400 |
+| Registrada | 200 `{ok, registrada}` |
+
+**Auto-cuarentena.** Al sumar `UMBRAL_CUARENTENA_REPORTES = 5` denuncias **pendientes de cuentas distintas**, el reporte pasa solo a `cuarentena` con `origen_cuarentena = 'denuncias'`, `denuncias_total`, `denuncias_motivos` y un `resumen_denuncias` legible para el panel («Auto-cuarentena: 5 cuentas distintas denunciaron este reporte (Spam o publicidad ×2, …). Un administrador debe revisarlo antes de que vuelva a publicarse.»). Solo la administración la levanta: **editar el texto o la foto no salta una cuarentena por denuncias ni por bloqueo** (`moderacion_en_edicion`).
+
+**Sin recaída.** Al aprobar, en la misma transacción el reporte se marca `revisado_por_admin` y sus denuncias pendientes vuelven a cero (pasan a `revisadas`): esas mismas denuncias no lo ocultan otra vez, y solo lo harían 5 cuentas **nuevas**. Quien ya había denunciado recibe 409 aunque el reporte se haya aprobado. El documento público del reporte no lleva el correo ni el uid de quien aprobó.
+
+**Datos.** `rescate_denuncias/{reporte}` (resumen: `total`, `pendientes`, `motivos`, `ultima`, `revisadas`, `revisado_por_admin`, `revisado_en`, `revisado_por_uid`) y `rescate_denuncias/{reporte}/denunciantes/{uid}` (`motivo`, `fecha`). Son **solo del servidor** (las reglas niegan todo a los navegadores) y se borran junto con el reporte.
+
+**Bloqueo de autores (solo administración).**
+
+| Ruta | Qué hace |
+|------|----------|
+| `POST /rescate/admin/bloquear {uid, accion, motivo, nombre}` | Crea `rescate_bloqueados/{uid}` y, según `accion`: `ninguna` (solo bloquea), `ocultar` (sus reportes publicados pasan a cuarentena con `origen_cuarentena = 'autor_bloqueado'`) o `eliminar` (borra sus reportes con sus fotos). Hasta 100 reportes por orden (`quedan_reportes` avisa si hay más). No se puede bloquear a la propia cuenta ni a otra de administración (400 `no_autobloqueo`, 403 `no_bloquear_admin`) |
+| `POST /rescate/admin/desbloquear {uid}` | Levanta el bloqueo (404 `no_bloqueado` si no lo había). Los reportes ocultados **siguen en cuarentena** hasta que se aprueben uno por uno |
+| `GET /rescate/admin/bloqueados` | Lista (hasta 200, la más reciente primero) para la pestaña «Autores bloqueados» |
+
+Un autor bloqueado **no puede publicar, editar ni reportar** (403 `cuenta_bloqueada`, con un mensaje claro: «Tu cuenta fue bloqueada por la administración de la Red de Rescate…»); sí puede borrar sus propios reportes. El bloqueo es por uid de Firebase: aplica a la cuenta, no al correo.
+
+### 6.9 La foto y el arranque en frío (por qué antes tardaba un minuto)
+
+**Diagnóstico.** Subir una foto de 29 KB tardaba ~1 minuto con la pantalla fija en «Subiendo foto… 0 %». El tamaño de la foto no era el problema: con `min-instances=0` la primera petición del día arranca un contenedor desde cero (importar `app.py` y los SDK, sobre todo `anthropic`, tarda decenas de segundos en el peor caso) y el `Authorization` de la petición real obliga al navegador a mandar antes un preflight de CORS; el autoscaler levantó una segunda instancia para la petición real, de modo que **se esperaron dos arranques en frío seguidos** (~28–35 s cada uno) mientras la barra no se movía.
+
+**Correcciones (todas dentro de `min-instances=0`, sin instancias mínimas ni tareas de fondo):**
+
+- **Importaciones perezosas:** `anthropic`, `google-genai`, `firebase-admin` y sus clientes se cargan en la primera llamada que los usa (importar `app.py` bajó a ~0.6 s en una laptop).
+- **`GET /precalentar`** (§4.4): petición simple sin `Authorization` ni cabeceras especiales —no hay preflight— con `mode: 'no-cors'`. `warmServer()` la lanza en cuanto la persona muestra intención de usar el servidor y `publishReport()` la **espera** antes de enviar (una instancia despierta cuenta como fresca durante 4 min; espera máxima de 70 s; una sola promesa en vuelo aunque se llame varias veces). Así el arranque en frío ocurre mientras se escribe, no mientras se espera la respuesta.
+- **Etapas honestas** en la barra de la foto: «Preparando la foto…» → «Conectando con el servidor…» → «Despertando el servidor… la primera vez tarda unos segundos 🐾» (solo si pasa de 1.2 s) → «Subiendo foto… N %» → «Revisando con IA y guardando…» → «La revisión está tardando un poco más…» (a los 12 s). El porcentaje solo corre mientras de verdad se suben bytes.
+- **Aligerado en el navegador** (`optimizePhoto`): decodifica la imagen (el navegador aplica la orientación EXIF), la reduce a un lado mayor de **1200 px** y la guarda como **JPEG 0.86** (reduce a la mitad por pasos para no perder nitidez; un PNG con transparencia se pinta sobre blanco; un GIF no se toca; una foto que ya mide ≤ 1200 px y pesa ≤ 350 KB se sube tal cual). Se puede **elegir** una foto de hasta 30 MB porque se aligera antes de subir; el servidor sigue aceptando como máximo 8 MB. La vista previa usa un `blob:` local y muestra «Aligerada: 4.9 MB → 182 KB · 1200×900 px». Medido en Chrome: una foto de 4000×3000 y 4.9 MB queda en 182 KB en 524 ms; la revisión de Gemini pasó de 6.6 s (original de 2.8 MB) a 1.3 s (960 px).
+- **Revisión y subida a la vez** en el servidor (`revisar_y_guardar_foto`): la espera es la de la más lenta.
+- **Caché:** las fotos se guardan con `Cache-Control: public, max-age=31536000, immutable` (cada foto tiene un nombre único) y las tarjetas del feed usan `loading="lazy" decoding="async"`.
+- **gunicorn con 8 hilos** (§7.3): una moderación lenta o una subida ya no deja en cola a los demás (ni al propio `/precalentar`).
 
 ---
 
@@ -574,13 +723,14 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 EXPOSE 8080
-CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --timeout 120 app:app"]
+# 1 proceso con 8 hilos (worker gthread); `exec` deja a gunicorn como proceso principal para que reciba el SIGTERM de Cloud Run
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 8 --timeout 120 app:app"]
 ```
 
 **Notas importantes**
 - **Economía de arranque en frío:** el servicio corre con **`min-instances = 0`** (escala a cero). No se activan instancias mínimas ni se agregan tareas de fondo ni bucles en segundo plano. Por eso `firebase-admin` y el cliente de Firestore se crean de forma perezosa (§3.4). Otros parámetros del servicio: `maxScale 5`, `containerConcurrency 80`, `timeoutSeconds 120`, `startup-cpu-boost` activo.
-- **Arranque en frío típico: 15–25 s** (el histórico de 14 días va de 13 a ~33 s): suman el arranque del contenedor y la importación de los SDK (medido en una laptop rápida: ~5 s en total, de los que `anthropic` ≈ 3.6 s y las piezas de Firestore ≈ 0.2 s; `google-genai` se importa y se crea **de forma perezosa en la primera llamada a Gemini** —en esa llamada cuesta ≈ 1.4 s importarlo y ≈ 0.65 s crear el cliente, medido en la misma laptop—, así que ya no pesa en el arranque). Firestore casi no pesa en el arranque porque su cliente se crea en la primera petición que lo usa.
-- `--workers 1`: heredado de la época de SQLite. Con Firestore ya no hay una restricción de escritura concurrente; se mantiene 1 worker por simplicidad y para no duplicar clientes gRPC por instancia. Como el worker es síncrono (sin `--threads`), una instancia atiende una petición a la vez; ver Roadmap.
+- **Arranque en frío típico: 15–25 s** (el histórico de 14 días va de 13 a ~33 s): suman el arranque del contenedor y la importación de los SDK. Desde la tercera ronda **todos los SDK pesados se importan de forma perezosa** (`anthropic`, `google-genai`, `firebase-admin`, Firestore y Storage), así que importar `app.py` cuesta ~0.6 s en una laptop rápida y el costo se paga en la primera petición que usa cada uno; `GET /precalentar` hace ese pago por adelantado mientras la persona escribe (§6.9). Firestore casi no pesa en el arranque porque su cliente se crea en la primera petición que lo usa.
+- **`--workers 1 --threads 8` (worker `gthread`):** casi todo lo que hace la app es ESPERAR (Claude, Gemini, Firestore, Storage), así que los hilos atienden varias peticiones a la vez sin duplicar la memoria de los SDK como haría un segundo proceso (el servicio tiene 512 MiB) y sin costo extra: Cloud Run factura la instancia, no los hilos. Un hilo bloqueado en Claude ya no deja en cola a los demás. La concurrencia configurada en Cloud Run sigue en 80 (mayor que los 8 hilos: lo que exceda espera en la cola de gunicorn, bajo el tope de 120 s); bajarla a ~8–16 repartiría mejor la carga entre instancias (Roadmap).
 - **`grpcio` fijado en `1.78.0`:** la versión `1.78.1` fue **retirada de PyPI (yanked)** porque se queda colgada (no da error) al usar credenciales por defecto dentro de Cloud Run/Functions (grpc/grpc#41725). **No subirla sin probar** una llamada real a Firestore desde Cloud Run.
 - Dependencias de Firestore, Storage y sesión: `firebase-admin 7.7.0`, `google-cloud-firestore 2.27.0`, `google-cloud-storage 3.4.1`, `PyJWT 2.15.1`, `CacheControl 0.15.0`. Para Gemini, `google-genai 1.75.0`: reemplaza a `google-generativeai` y a `google-ai-generativelanguage` (y a `tqdm`, que era dependencia suya), que se retiraron de `requirements.txt`; con las demás versiones fijadas `pip check` no encuentra requisitos rotos. La pila de SQLAlchemy ya no está.
 
@@ -610,6 +760,29 @@ No tiene ningún rol a nivel de proyecto en `academia-robles-cloudrun`. La cuent
 **Cómo se creó** (todo con `--project` explícito): `gcloud iam service-accounts create regina-valentina-sa --project=academia-robles-cloudrun`; un `gcloud secrets add-iam-policy-binding <secreto> --project=academia-robles-cloudrun --member=serviceAccount:… --role=roles/secretmanager.secretAccessor` por cada secreto; `gcloud projects add-iam-policy-binding regina-valentina-app --project=regina-valentina-app --member=serviceAccount:… --role=roles/datastore.user --condition=None` (y lo mismo con `roles/firebaseauth.viewer`); y `gcloud storage buckets add-iam-policy-binding gs://regina-valentina-app.firebasestorage.app --project=regina-valentina-app --member=serviceAccount:… --role=roles/storage.objectAdmin --condition='title=solo_red_rescate,…'`. Después de conceder, se leyó cada política de vuelta y se confirmó que ningún otro secreto la incluye.
 
 **Qué quedó pendiente a propósito:** `robles-gateway-sa` conserva `roles/datastore.user` en `regina-valentina-app` y `roles/secretmanager.secretAccessor` + `roles/storage.objectViewer` a nivel de proyecto en `academia-robles-cloudrun`. No se retiraron porque pueden usarlos otros servicios del mismo proyecto; si se confirma que no, conviene quitárselos (Roadmap).
+
+### 7.6 Pruebas y verificación antes de publicar (`tests/`)
+
+Todo el proyecto se verifica con **un solo comando** desde la raíz del repositorio (detalle y requisitos en `tests/README.md`):
+
+```bash
+python tests/run_all.py            # compilación estricta + sintaxis JS + batería del backend + reglas        (~6 min)
+python tests/run_all.py --rapido   # solo compilación y sintaxis JS, sin red ni Google Cloud               (segundos)
+python tests/run_all.py --e2e      # lo anterior + Chrome real, escritorio y móvil                           (~+8 min)
+python tests/run_all.py --prod     # lo anterior + medición en Chrome y humo contra PRODUCCIÓN (solo después de desplegar)
+```
+
+| Pieza | Qué prueba |
+|-------|------------|
+| `python -W error -m py_compile backend/app.py` | Que `app.py` compila sin una sola advertencia |
+| `tests/check_js.js` | Sintaxis del JavaScript en línea de `index.html` y `rescate.html` |
+| `tests/run_backend_tests.py` | **~570 verificaciones** del backend real contra Firestore real en colecciones aisladas `zz_test_*` y usuarios de Auth desechables `@example.com` con ID tokens reales; Claude, Gemini, Mercado Pago y TTS son dobles de prueba (no gasta consultas de pago). Cubre sesión, chat y cuotas, pagos y webhook (firma, idempotencia, 5xx), moderación multimodal, fotos, CRUD, denuncias, bloqueos, límite de frecuencia y que no haya bucles ni reintentos ocultos |
+| `tests/test_rules.py` | `firestore.rules` y `storage.rules` (81 casos) con la API de evaluación de reglas: solo evalúa, no lee ni escribe datos |
+| `tests/e2e/run_rescate.js` | La Red de Rescate en **Chrome real**, escritorio y móvil, contra el backend de este repositorio (~290 verificaciones): aligerado de fotos, etapas de progreso, reportar, panel de auditoría, bloqueo de autores, edición y borrado, accesibilidad y desbordes |
+| `tests/e2e/run_prod_ui.js` | Producción, **la experiencia de la persona**: en Chrome real contra el sitio publicado, publica un reporte con una foto del tamaño de la original (~30 KB) y mide desde el clic hasta ver el reporte publicado, con el servidor dormido (córrelo primero, tras ≥ 15 min sin tráfico) y con el servidor despierto, junto con las etapas que mostró la barra |
+| `tests/e2e/run_prod_smoke.js` | Producción tras un despliegue: `/precalentar`, CORS, sesión, chat con Gemini y Claude, **voz premium**, pagos, límite de frecuencia, **foto real moderada por Gemini de verdad**, denuncias, bloqueos y la comparación de tiempos foto original contra aligerada |
+
+Todas las pruebas se limitan a `regina-valentina-app` (y a la URL pública del servicio), **borran lo que crean y verifican la limpieza**, y comprueban que los reportes reales (p. ej. «Miaurranito») conserven el mismo `updateTime`. No leen `backend/.env` ni imprimen tokens: las credenciales salen de `gcloud auth print-access-token`.
 
 ---
 
@@ -665,11 +838,11 @@ El id del documento es la **clave** que genera el navegador al publicar (`r` + 2
 
 Los 17 campos: `id`, `nombre_mascota` (≤ 60), `especie` (`perro`, `gato`, `ave`, `conejo`, `otro`), `estado` (`perdido`, `encontrado`), `zona` (una de las 16 alcaldías), `descripcion` (≤ 600), `contacto` (≤ 120), `foto_url` (URL pública de Storage o `null`), `publicado_por_uid`, `publicado_por_nombre` (nombre de la cuenta; "Rescatista" si no tiene), `fecha` (hora del servidor), `fecha_iso` (ISO 8601 con milisegundos y `Z`), `activo`, `estado_moderacion` (`publicado` | `cuarentena`), `motivo_ia`, `aprobado`, `moderado` (`false` si la IA no pudo revisar el texto).
 
-Los añade el servidor después: `editado_en` y `editado_por` (`autor` | `administrador`) en cada edición; `aprobado_por` y `aprobado_en` cuando un administrador libera un reporte en cuarentena. Las fotos viven en Storage como `red_rescate/<id>-<sufijo aleatorio>.<jpg|png|webp|gif>`.
+Los añade el servidor después: `editado_en` y `editado_por` (`autor` | `administrador`) en cada edición; **al entrar en cuarentena**, `origen_cuarentena` (`ia` | `denuncias` | `autor_bloqueado`) y `cuarentena_en` (y, si es por denuncias, `denuncias_total`, `denuncias_motivos` y `resumen_denuncias`; si es por la IA, la explicación va en `motivo_ia`); **al aprobarlo un administrador**, `aprobado_por` (`administrador`, sin correo ni uid: el documento es público), `aprobado_en`, `revisado_por_admin` y `revisado_en`, y se borran los campos de cuarentena. Las fotos viven en Storage como `red_rescate/<id>-<sufijo aleatorio>.<jpg|png|webp|gif>`, con caché inmutable de 1 año.
 
 ### 8.5 `pagos_mp/{payment_id}` (la escribe el backend)
 
-Pagos de Mercado Pago ya procesados (idempotencia del webhook, §9): el id del documento es el `payment_id`. Campos: `payment_id`, `usuario` (uid del comprador), `monto`, `procesado` (hora del servidor) y `vence` (cuándo termina el VIP que activó). Se crea **dentro de la misma transacción** que activa el VIP; si el documento ya existe, la notificación es una repetición y no vuelve a activar nada.
+Pagos de Mercado Pago ya procesados (idempotencia del webhook, §9): el id del documento es el `payment_id`. Campos: `payment_id`, `usuario` (uid del comprador), `monto`, `procesado` (hora del servidor), `vence` (cuándo termina el VIP que activó) y `pago_real` (`true`: el VIP viene de un pago confirmado por la API de Mercado Pago). Se crea **dentro de la misma transacción** que activa el VIP y que marca `pago_real` en `usuarios/{uid}`; si el documento ya existe, la notificación es una repetición y no vuelve a activar nada.
 
 ### 8.6 `suscriptores_blog/{id}` (lo escribe el navegador)
 
@@ -698,28 +871,49 @@ Usuario completa el pago en MercadoPago
   MercadoPago → POST /webhook { data: { id: payment_id } }   (o ?data.id= / ?id=)
   │
   Backend (sin sesión de Firebase: lo llaman los servidores de MP):
+    0. Si existe MERCADOPAGO_WEBHOOK_SECRET: se valida x-signature (§9.2); una firma presente pero incorrecta → 401
     1. SDK.payment().get(payment_id)           ← la autenticidad se comprueba con la API de MP
     2. Si status == "approved" (con id numérico y external_reference = un uid válido), UNA transacción de Firestore:
          · si pagos_mp/{payment_id} ya existe        → DUPLICADO: no toca nada
          · si usuarios/{external_reference} no existe → no registra el pago (un reintento posterior aún puede activarlo)
          · si no: crea pagos_mp/{payment_id} y activa el VIP:
-             is_premium = True · message_count = 0
+             is_premium = True · message_count = 0 · pago_real = True (también en pagos_mp)
              premium_until = ahora + 24 h (monto 39) | 30 días (monto 99) | 1 día (otro monto)
     3. Responde 200 { status: 'recibido' } (con `duplicado: true` si era una repetición). Si algo inesperado falla
        (una excepción: Firestore, un error de red con la API de MP) responde 500 { status: 'error' } para que MP REINTENTE:
-       es seguro porque el registro es idempotente. Si la API de MP RESPONDE con un estado distinto de 200 al consultar el
-       pago (404 si el id no existe, pero también un 5xx pasajero de MP), solo se deja una advertencia en el log y se
-       responde 200: ese aviso no se reintenta (ver §12.2)
+       es seguro porque el registro es idempotente. Si la API de MP RESPONDE con un 5xx, 408 o 429 al consultar el pago
+       (fallo pasajero de sus servidores o límite de uso) se responde 503 { status: 'reintentar' } y MP reintenta la
+       notificación; con cualquier otro estado distinto de 200 (404 si el id no existe, 401…) solo se deja una
+       advertencia en el log y se responde 200, porque reintentar no lo arregla
 
 Usuario vuelve a reginavalentina.com?status=approved
-  └─ el frontend manda "__PAGO_CONFIRMADO__" a /chat → el backend marca pago_real = True
+  └─ el frontend manda "__PAGO_CONFIRMADO__" a /chat (solo confirma la compra al usuario; `pago_real` ya lo marcó el webhook)
 ```
 
 **Idempotencia.** Mercado Pago suele avisar el mismo pago dos o tres veces casi al mismo tiempo (y reintenta si no recibe 200). La transacción (hasta 10 intentos) garantiza que solo una notificación activa el VIP: reenviar el id de un pago ya procesado ya no prolonga el plazo.
 
 **Sin auto-renovación**: MercadoPago no gestiona suscripciones recurrentes en este setup. El usuario debe re-comprar al expirar.
 
-Detalle: el webhook **no** marca `pago_real`; ese campo lo marca el chat al recibir `__PAGO_CONFIRMADO__` desde la página de retorno (ver §12.2).
+Detalle: `pago_real` lo marca el **webhook**, solo después de que la API de Mercado Pago confirme el pago, y es lo que usa el panel para contar pagos reales y el MRR; un cupón o un regalo del administrador **no** lo marca. El mensaje `__PAGO_CONFIRMADO__` del navegador ya no puede declarar un pago.
+
+### 9.2 Firma del webhook (`x-signature`)
+
+Mercado Pago firma cada notificación con la «clave secreta» de la aplicación. El webhook la valida **solo si existe `MERCADOPAGO_WEBHOOK_SECRET`** (sin ella funciona como siempre, así que cargar la clave es un paso aparte y no rompe nada). La cabecera trae `ts=<segundos>,v1=<hex>` y la firma es **HMAC-SHA256** de `id:<data.id>;request-id:<x-request-id>;ts:<ts>;` (los pares que faltan se omiten), el mismo algoritmo del SDK oficial. Resultado: firma válida → se procesa; **inválida → 401** `firma_invalida`; **ausente** (las IPN antiguas no la traen) → se acepta y se deja una advertencia en el log, salvo con `MERCADOPAGO_WEBHOOK_ESTRICTO=1`, que también la rechaza con 401. Aun sin firma el pago no se puede falsificar: su estado y su usuario salen siempre de la consulta a la API de Mercado Pago, nunca del cuerpo del aviso.
+
+**Cómo activarla (la clave solo la puede copiar el Director desde el panel de Mercado Pago; Claude nunca la lee ni la imprime):**
+
+```bash
+# 1) Guardar la clave en Secret Manager SIN BOM ni salto de línea: usa Git Bash (en PowerShell 5 las tuberías agregan BOM/UTF-16, así quedó el secreto de la voz). El código también limpia BOM y espacios
+printf %s "<clave secreta>" | gcloud secrets create MERCADOPAGO_WEBHOOK_SECRET --data-file=- --project=academia-robles-cloudrun
+# 2) Darle acceso solo a la cuenta de servicio dedicada
+gcloud secrets add-iam-policy-binding MERCADOPAGO_WEBHOOK_SECRET --project=academia-robles-cloudrun \
+  --member=serviceAccount:regina-valentina-sa@academia-robles-cloudrun.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+# 3) Montarla en el servicio (los despliegues del CI conservan los secretos del servicio)
+gcloud run services update regina-valentina --project=academia-robles-cloudrun --region=us-central1 \
+  --update-secrets=MERCADOPAGO_WEBHOOK_SECRET=MERCADOPAGO_WEBHOOK_SECRET:latest
+```
+
+**Estado al 2026-12-07:** el código está desplegado pero la variable **no está definida** en el servicio, así que la firma aún no se valida. Después de cargarla, compruébalo con «Simular notificación» en el panel de Mercado Pago y mira el log de Cloud Run (`[WEBHOOK WARN]` si algo no cuadra). No actives `MERCADOPAGO_WEBHOOK_ESTRICTO` hasta confirmar que todos los avisos llegan firmados.
 
 ---
 
@@ -784,23 +978,26 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 - **Sin cookies de sesión**: la autenticación va en la cabecera `Authorization`, por lo que el CSRF clásico no aplica.
 - **La Red de Rescate se escribe solo desde el servidor**: publicar exige Google, la moderación con Claude la decide el backend (no el navegador), el autor sale del token, la hora la pone el servidor y las fotos se validan por sus bytes y se guardan en una carpeta acotada. Editar y borrar solo puede el autor o un administrador, y las reglas de Firestore y Storage niegan toda escritura desde navegadores.
 - **Mínimo privilegio en la nube**: el servicio corre con una cuenta propia que solo lee sus 5 secretos y solo toca Firestore, Auth (lectura) y la carpeta `red_rescate/` del bucket (§7.5).
-- **Webhook idempotente**: cada pago aprobado se registra en una transacción; repetirlo no prolonga el VIP.
+- **Webhook idempotente y firmado**: cada pago aprobado se registra en una transacción; repetirlo no prolonga el VIP. Valida `x-signature` en cuanto se carga `MERCADOPAGO_WEBHOOK_SECRET` (§9.2), marca `pago_real` solo tras confirmar el pago con la API de Mercado Pago y responde 503 cuando MP falla para que reintente.
+- **Fotos revisadas por IA antes de publicarse**: texto + foto en una sola llamada multimodal; una foto que no se pudo revisar jamás se publica (§6.3).
+- **Moderación comunitaria con freno**: denuncias de cuentas de Google distintas (una por cuenta, en transacción), auto-cuarentena al llegar a 5, bloqueo de autores solo por la administración y sin recaída tras aprobar (§6.8).
+- **Control de costo**: límite de frecuencia por usuario o IP, topes de tokens y de tiempo en toda llamada a una IA, ningún bucle ni reintento sin fin, presupuestos con alertas por correo y `min-instances=0` (§4.5).
 - **`/moderate` e `/ilustrar` exigen sesión** (ID token verificado).
 
 ### 12.2 Deuda de Seguridad Conocida
 
-**Cerrado en el cierre de pendientes (ya no es deuda):** `/moderate` e `/ilustrar` exigen sesión; la moderación de la Red la decide el servidor (el navegador ya no escribe reportes); el webhook de Mercado Pago es idempotente; el servicio corre con una cuenta de servicio dedicada; el SDK de Gemini está migrado a `google-genai`.
+**Cerrado en el cierre de pendientes y en la tercera ronda (ya no es deuda):** `/moderate` e `/ilustrar` exigen sesión; la moderación de la Red la decide el servidor (el navegador ya no escribe reportes); el webhook de Mercado Pago es idempotente, **valida su firma cuando la clave está cargada**, **marca `pago_real` él mismo** y **hace que MP reintente ante un 5xx**; el servicio corre con una cuenta de servicio dedicada; el SDK de Gemini está migrado a `google-genai`; las **fotos se moderan con IA**; hay **límite de frecuencia** y topes de tokens y de tiempo en todas las llamadas a IA; gunicorn atiende **8 peticiones a la vez** por instancia; y las pruebas viven en el repositorio.
 
-- **Sin rate limiting por IP**: `/chat` depende de la cuota por usuario, pero no bloquea spam desde múltiples cuentas, y `/moderate`, `/ilustrar` y `/rescate/reportes` solo piden una sesión válida (cada llamada puede gastar una consulta a Claude o a Gemini). Falta un límite de uso (Flask-Limiter con almacén compartido, Cloud Armor) y evaluar Firebase App Check.
-- **Webhook sin firma**: la autenticidad de cada pago se comprueba consultándolo a la API de Mercado Pago con el token del servidor (nadie puede inventar un pago), y la idempotencia evita que un id repetido prolongue el VIP; pero no se valida la cabecera `x-signature` de Mercado Pago. Recomendado agregarla.
-- **Webhook y respuestas de error de la API de Mercado Pago**: si MP responde con un 5xx pasajero al consultar el pago, el webhook contesta 200 y MP no reintenta ese aviso; el pago aprobado no activa el VIP hasta que un administrador lo otorgue a mano (`/admin/hacer_premium`). Las excepciones sí devuelven 500 y se reintentan. Recomendado: responder 500 cuando MP devuelva un 5xx y conservar el 200 para el 404 de un id inexistente.
-- **`pago_real` autodeclarado**: lo marca `/chat` ante el texto `__PAGO_CONFIRMADO__` que manda el navegador; solo afecta a métricas del panel (MRR), no concede VIP. Recomendado: marcarlo en el webhook.
-- **Las fotos de la Red no se moderan con IA**: solo el texto pasa por Claude Haiku. El servidor verifica que el archivo sea una imagen real (JPEG, PNG, WEBP o GIF, ≤ 8 MB) pero no revisa su contenido; los administradores pueden borrar cualquier reporte. Opciones: Cloud Vision SafeSearch o un modelo con visión.
+- **Límite de frecuencia solo por instancia y en memoria**: frena bucles, scripts y cuentas abusivas, pero cada instancia (hasta 5) cuenta aparte y se reinicia con cada arranque en frío; un atacante con muchas cuentas y muchas IP no queda detenido. Faltan un almacén compartido o Cloud Armor, y evaluar Firebase App Check (§4.5).
+- **La firma del webhook espera la clave:** el código la valida, pero hasta que el Director cargue `MERCADOPAGO_WEBHOOK_SECRET` (§9.2) los avisos se siguen aceptando sin firma (el pago igual se confirma contra la API de Mercado Pago, así que no se puede falsificar).
+- **Reintentos del webhook:** MP reintenta un aviso cuando recibe 500 o 503; un 404 de la API de MP (id inexistente, como la notificación de prueba del panel) se da por entregado. Si MP deja de reintentar antes de que su API se recupere, un administrador puede activar el VIP a mano (`/admin/hacer_premium`).
+- **`pago_real` es solo de métricas:** lo marca el webhook tras confirmar el pago; no concede ni quita VIP.
+- **Las fotos dependen de la disponibilidad de Gemini:** si el servicio de IA falla, expira o sus filtros de seguridad bloquean la imagen, la foto no se publica (queda en cuarentena para que un administrador la apruebe a mano). Es la decisión segura —una imagen explícita visible no se deshace—, pero con Gemini caído todo reporte **con foto** necesita revisión manual.
 - **Administradores de la Red en cuatro sitios** (§6.4): `ADMIN_EMAILS` y `esAdmin()` solo muestran/leen; la moderación real depende de `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin`. Si se agrega un administrador en un sitio y no en el otro, verá la cuarentena pero el servidor le negará aprobar.
-- **Cuenta de servicio anterior**: `robles-gateway-sa` conserva sus roles (§7.5); retirarlos cuando se confirme que ningún otro servicio los usa.
+- **Cuenta de servicio anterior**: `robles-gateway-sa` conserva sus roles (§7.5) **a propósito**: la usa el servicio Cloud Run `robles-gateway` del mismo proyecto, no hay registros de auditoría de acceso a datos para comprobar qué más la usa y el código de ese servicio no está en este repositorio. Retirarle roles exige que el Director confirme que ningún otro servicio los necesita.
 - **Token no revocable al instante**: `verify_id_token` no consulta revocaciones (`check_revoked`); un token vencido o de una cuenta vetada solo se frena donde el código revisa `is_banned` (hoy `/chat` y `/reclamar_racha`). Una cuenta vetada todavía puede editar o borrar sus propios reportes de la Red hasta que venza el token (1 h).
 - **Sin copias de seguridad configuradas** en Firestore (exportaciones programadas o recuperación a un punto en el tiempo). Las fotos borradas de Storage se conservan 7 días (política de eliminación temporal del bucket).
-- **Una instancia atiende una petición a la vez** (`gunicorn --workers 1` sin `--threads`): una subida de foto de varios segundos bloquea a los demás usuarios de esa instancia; ver Roadmap.
+- **Concurrencia de Cloud Run mayor que los hilos:** el servicio acepta hasta 80 peticiones por instancia pero gunicorn atiende 8 a la vez; el exceso espera en cola (bajo el tope de 120 s). No se cambió; ver Roadmap.
 - **Tracebacks**: algunos endpoints (`/guardar_resumen`, `generar_articulo`, `autopiloto_blog`) devuelven `str(exception)` al frontend en caso de error — expone información de implementación. Las rutas de la Red de Rescate devuelven siempre un mensaje genérico en español (`error_interno`) y dejan el detalle solo en el log.
 
 ---
@@ -827,25 +1024,31 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 | **Clave del reporte** | Identificador al azar que genera el navegador al publicar; es el id del documento y vuelve idempotente el reintento |
 | **Cuenta de servicio dedicada** | `regina-valentina-sa`: la identidad con la que corre Cloud Run, con solo los permisos que necesita (§7.5) |
 | **Idempotencia (webhook)** | Procesar dos veces la misma notificación de pago deja el mismo resultado que procesarla una vez |
+| **Aligerar (foto)** | Reducir la foto en el navegador antes de subirla (lado mayor ≤ 1200 px, JPEG 0.86) |
+| **Precalentar** | `GET /precalentar`: despierta la instancia de Cloud Run mientras la persona escribe, para que su arranque en frío no ocurra al guardar |
+| **Moderación multimodal** | Una sola llamada a Gemini Flash que evalúa a la vez el texto y la foto de un reporte |
+| **Denuncia / Auto-cuarentena** | Un reporte de la comunidad sobre un reporte ajeno; al juntar 5 cuentas distintas, el reporte denunciado se oculta solo hasta que la administración lo revise |
+| **Autor bloqueado** | Cuenta (por uid) que la administración dejó sin poder publicar, editar ni reportar en la Red de Rescate |
+| **Origen de la cuarentena** | Por qué un reporte está oculto: `ia`, `denuncias` o `autor_bloqueado` |
+| **FinOps** | Control del gasto en la nube y en las IA: límites de frecuencia, topes de tokens y de tiempo, presupuestos con alertas |
 
 ---
 
 ## 14. Roadmap Técnico Recomendado
 
-*(Cerrados en el cierre de pendientes: moderación y escritura de reportes en el servidor, sesión obligatoria en `/moderate` e `/ilustrar`, idempotencia del webhook, cuenta de servicio dedicada y migración a `google-genai`.)*
+*(Cerrados: moderación y escritura de reportes en el servidor, sesión obligatoria en `/moderate` e `/ilustrar`, idempotencia del webhook, cuenta de servicio dedicada, migración a `google-genai`, hilos en gunicorn, moderación de fotos con IA, límite de frecuencia básico, `pago_real` en el webhook, reintentos de MP ante un 5xx y la suite de pruebas en el repositorio.)*
 
-1. **Concurrencia por instancia**: probar `--threads` (p. ej. 8) en gunicorn para atender varias peticiones por instancia. Hoy el worker síncrono atiende una a la vez y una subida de foto de la Red (hasta 8 MB) o una moderación lenta bloquean a los demás durante esos segundos.
-2. **Webhook**: validar la cabecera `x-signature` de Mercado Pago, marcar `pago_real` ahí (en lugar de que lo declare el navegador) y responder 500 cuando la API de MP devuelva un 5xx al consultar el pago, para que MP reintente.
-3. **Rate limiting**: `Flask-Limiter` (con almacén compartido) o Cloud Armor para proteger `/chat`, `/registro_google`, `/moderate`, `/ilustrar` y `/rescate/reportes`; evaluar Firebase App Check.
-4. **Moderación de imágenes** de la Red de Rescate (hoy solo se modera el texto): Cloud Vision SafeSearch o un modelo con visión antes de publicar la foto.
-5. **Retirar los roles de la cuenta anterior** (`robles-gateway-sa`) en `regina-valentina-app` y en `academia-robles-cloudrun` cuando se confirme que ningún otro servicio los usa; evaluar `check_revoked` en `verify_id_token` (ya tiene `firebaseauth.viewer`).
-6. **Despliegue de reglas e índices en el CI**: un job con alcance acotado (`--only firestore,storage`) para que `firestore.rules`, `firestore.indexes.json` y `storage.rules` no dependan de un paso manual (hay que darle a la cuenta de CI un rol de reglas de Firebase).
-7. **Blueprints Flask**: `app.py` ya tiene más de 2 000 líneas; dividirlo en módulos: `auth.py`, `chat.py`, `admin.py`, `blog.py`, `pagos.py`, `rescate.py`.
-8. **Test suite en el repo**: tests de integración para `/chat` (gamificación), `/reclamar_racha`, `/canjear_codigo`, `/webhook` (idempotencia), el CRUD de `/rescate/reportes` (incluido el rechazo de editar o borrar reportes ajenos) y las reglas de Firestore/Storage (hoy se probaron fuera del repo).
-9. **Copias de seguridad**: exportaciones programadas de Firestore o recuperación a un punto en el tiempo.
-10. **Error handling centralizado**: Blueprint de errores Flask que devuelva JSON estructurado sin tracebacks.
-11. **Logging estructurado**: Reemplazar `print()` con `logging` de Python + Cloud Logging sink.
-12. **PWA offline**: Implementar Service Worker con cache strategy para `index.html` y assets estáticos.
+1. **Cargar la clave del webhook de Mercado Pago** (`MERCADOPAGO_WEBHOOK_SECRET`, §9.2) y, cuando todos los avisos lleguen firmados, activar `MERCADOPAGO_WEBHOOK_ESTRICTO=1`. Es el único paso que solo puede hacer el Director (la clave sale de su panel de Mercado Pago).
+2. **Ajustar la concurrencia de Cloud Run** (`--concurrency` de 80 a ~8–16) para que coincida con los 8 hilos de gunicorn y el autoscaler reparta la carga entre instancias; medir antes y después.
+3. **Rate limiting compartido**: el límite actual es por instancia y en memoria; para algo más firme, almacén compartido o Cloud Armor, y evaluar Firebase App Check.
+4. **Retirar los roles de la cuenta anterior** (`robles-gateway-sa`) solo cuando el Director confirme que el servicio `robles-gateway` y cualquier otro ya no los necesitan; evaluar `check_revoked` en `verify_id_token` (ya tiene `firebaseauth.viewer`).
+5. **Administradores de la Red en un solo sitio**: hoy hay que mantener sincronizados `ADMIN_EMAILS`, `esAdmin()`, `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin` (§6.4); `RESCATE_ADMINS` sigue sin definirse en producción.
+6. **Despliegue de reglas e índices en el CI**: un job con alcance acotado (`--only firestore,storage`) para que `firestore.rules`, `firestore.indexes.json` y `storage.rules` no dependan de un paso manual (hay que darle a la cuenta de CI un rol de reglas de Firebase). Opcional: ejecutar `python tests/run_all.py --rapido` y la batería del backend en el CI antes de desplegar.
+7. **Blueprints Flask**: `app.py` ya tiene casi 3 000 líneas; dividirlo en módulos: `auth.py`, `chat.py`, `admin.py`, `blog.py`, `pagos.py`, `rescate.py`.
+8. **Copias de seguridad**: exportaciones programadas de Firestore o recuperación a un punto en el tiempo.
+9. **Error handling centralizado**: Blueprint de errores Flask que devuelva JSON estructurado sin tracebacks.
+10. **Logging estructurado**: Reemplazar `print()` con `logging` de Python + Cloud Logging sink.
+11. **PWA offline**: Implementar Service Worker con cache strategy para `index.html` y assets estáticos.
 
 *(Los puntos de V1266 "migrar a PostgreSQL" y "Alembic" quedaron superados al adoptar Firestore.)*
 
@@ -861,9 +1064,12 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 6. **`grpcio` está fijado en `1.78.0`** (la `1.78.1` fue retirada). Verifica contra Cloud Run real antes de subirlo.
 7. **Lista de administración** en cuatro sitios (§6.4): `ADMIN_EMAILS` (rescate.html), `esAdmin()` (firestore.rules) y, en el backend, `DIRECTOR_EMAIL` + `RESCATE_ADMINS` + `is_admin`. Mantenlos sincronizados.
 8. **Cuenta de servicio:** el servicio corre con `regina-valentina-sa`. Un despliegue manual debe pasar `--service-account=regina-valentina-sa@academia-robles-cloudrun.iam.gserviceaccount.com` y no cambiar `--min-instances`; y un recurso nuevo que necesite el backend exige concederle el rol a esa cuenta (§7.5).
-9. **Secretos con BOM:** `GOOGLE_TTS_API_KEY` ya tiene una versión limpia; si guardas un secreto desde Windows, revisa que no empiece con BOM (bytes EF BB BF) antes de confiar en él. La limpieza en el código se queda.
+9. **Secretos con BOM:** `GOOGLE_TTS_API_KEY` ya tiene una versión limpia (la 4; la 3, con BOM, está deshabilitada); si guardas un secreto desde Windows, revisa que no empiece con BOM (bytes EF BB BF) antes de confiar en él. La limpieza en el código se queda.
+10. **Antes de publicar un cambio:** corre `python tests/run_all.py` (y `--e2e` si tocaste `rescate.html`); después de que los dos workflows terminen en verde, `node tests/e2e/run_prod_smoke.js` (§7.6). Los reportes reales (p. ej. «Miaurranito») no se tocan ni en pruebas.
+11. **FinOps:** no quites el límite de frecuencia, los topes de tokens ni los tiempos de espera de las llamadas a IA (§4.5); toda llamada nueva a un modelo debe nacer con su `max_tokens` y su `timeout`. Sin bucles ni tareas en segundo plano. Vigila también la consola de Anthropic: su factura no pasa por Google Cloud.
+12. **Fotos de la Red:** conserva el aligerado en el navegador, `/precalentar` y la caché inmutable (§6.9); una foto que la IA no pudo revisar nunca se publica.
 
 ---
 
-*Documento actualizado por Claude Sonnet 5.5 — Diciembre 2026 (Mesa Redonda V2026 · cierre de pendientes) — Academia Robles Bienestar*
+*Documento actualizado por Claude Sonnet 5.5 — Diciembre 2026 (Mesa Redonda V2026 · tercera ronda: fotos, moderación visual, denuncias, FinOps y pruebas) — Academia Robles Bienestar*
 *No editar manualmente. Para actualizar, pide a la IA que regenere desde el estado actual del código.*

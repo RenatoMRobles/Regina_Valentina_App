@@ -1,0 +1,14 @@
+{
+  "name": "regina-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pruebas de navegador (Chrome real) de la Red de Rescate de Regina Valentina",
+  "scripts": {
+    "rescate": "node run_rescate.js",
+    "produccion-ui": "node run_prod_ui.js",
+    "produccion": "node run_prod_smoke.js"
+  },
+  "dependencies": {
+    "puppeteer-core": "^26.0.0"
+  }
+}

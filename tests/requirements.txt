@@ -1,0 +1,2 @@
+# Dependencias para correr las pruebas: las mismas del backend (la batería importa backend/app.py de verdad).
+-r ../backend/requirements.txt

@@ -967,7 +967,9 @@
             background: linear-gradient(90deg, var(--blue-mid), var(--blue-glow));
             border-radius: 3px; transition: width 0.3s var(--ease-out);
         }
-        .up-label { font-size: 0.73rem; color: var(--blue-light); white-space: nowrap; font-weight: 600; }
+        /* La etiqueta cambia de etapa ("Preparando la foto…", "Despertando el servidor…", "Subiendo foto… 40%", "Revisando con IA y guardando…"):
+           puede ocupar dos líneas en una pantalla angosta sin aplastar la barra */
+        .up-label { font-size: 0.73rem; color: var(--blue-light); font-weight: 600; line-height: 1.3; text-align: right; max-width: 62%; }
 
         /* ─── Submit button ─── */
         .submit-btn {
@@ -2258,11 +2260,13 @@
 
         .qc-header {
             display: flex;
+            flex-wrap: wrap;                 /* en pantallas angostas la insignia baja bajo el título en lugar de salirse de la tarjeta */
             align-items: flex-start;
             justify-content: space-between;
-            gap: 12px;
+            gap: 8px 12px;
             margin-bottom: 14px;
         }
+        .qc-header > div:first-child { flex: 1 1 14rem; min-width: 0; }
 
         .qc-badge-cuarentena {
             background: rgba(211,47,47,0.14);
@@ -2283,6 +2287,7 @@
             font-weight: 700;
             color: #e8d5f5;
             margin-bottom: 3px;
+            overflow-wrap: anywhere;
         }
         .qc-meta {
             font-size: 0.73rem;
@@ -2408,10 +2413,151 @@
             box-shadow: 0 5px 18px rgba(211,47,47,0.22), var(--rsc-nm-btn);
         }
 
+        /* ═══════════════════════════════════════════════════════════════
+           DENUNCIAS DE LA COMUNIDAD — botón "Reportar" de cada tarjeta y su ventana
+        ═══════════════════════════════════════════════════════════════ */
+        .report-link {
+            margin-left: auto;
+            display: inline-flex; align-items: center; gap: 5px;
+            min-height: 26px;
+            padding: 3px 9px;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 9px;
+            color: rgba(130,177,255,0.42);
+            font-family: inherit; font-size: 0.7rem; font-weight: 600; line-height: 1;
+            cursor: pointer;
+            transition: color 0.18s, background 0.18s, border-color 0.18s;
+        }
+        .report-link:hover { color: #ef9a9a; background: rgba(211,47,47,0.1); border-color: rgba(211,47,47,0.3); }
+        .report-link:focus-visible { outline: 2px solid var(--blue-glow); outline-offset: 2px; color: #ef9a9a; }
+        .report-link.done { color: rgba(165,214,167,0.75); cursor: default; }
+        .report-link.done:hover { background: transparent; border-color: transparent; color: rgba(165,214,167,0.75); }
+        @media (pointer: coarse) { .report-link { min-height: 36px; padding: 6px 11px; font-size: 0.74rem; } }
+
+        /* Ventanas de "Reportar" y de "Bloquear autor": por encima del panel de auditoría (3000), debajo del acceso y del juramento */
+        #report-modal, #block-modal { z-index: 3500; }
+        .report-modal-card { max-width: 460px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; }
+        .report-reasons { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; display: grid; gap: 8px; }
+        .report-reasons legend { padding: 0; margin-bottom: 9px; font-size: 0.78rem; font-weight: 700; color: rgba(176,200,255,0.82); }
+        .report-reason {
+            display: flex; align-items: center; gap: 11px;
+            padding: 11px 14px;
+            background: rgba(65,105,225,0.06);
+            border: 1px solid rgba(65,105,225,0.22);
+            border-radius: 13px;
+            color: var(--text-main); font-size: 0.86rem; line-height: 1.35;
+            cursor: pointer;
+            transition: background 0.16s, border-color 0.16s;
+        }
+        .report-reason:hover { background: rgba(65,105,225,0.14); }
+        .report-reason input { flex-shrink: 0; width: 17px; height: 17px; margin: 0; accent-color: #4169e1; cursor: pointer; }
+        .report-reason:has(input:checked) { background: rgba(65,105,225,0.22); border-color: rgba(130,177,255,0.7); }
+        .report-reason:has(input:focus-visible) { outline: 2px solid var(--blue-glow); outline-offset: 2px; }
+        .report-reason small { display: block; margin-top: 2px; font-size: 0.74rem; color: rgba(130,177,255,0.55); }
+        .report-note {
+            margin: 0 0 14px; padding: 10px 14px;
+            background: rgba(65,105,225,0.07); border: 1px solid rgba(65,105,225,0.2); border-radius: 12px;
+            font-size: 0.78rem; line-height: 1.5; color: rgba(176,200,255,0.82);
+        }
+        .report-note[hidden] { display: none; }
+        .report-note.warn { background: rgba(255,152,0,0.08); border-color: rgba(255,167,38,0.34); color: #ffcc80; }
+        .report-modal-card .field-label { display: block; margin: 4px 0 6px; }
+        .report-modal-card .block-input {
+            width: 100%; margin-bottom: 16px; padding: 11px 14px;
+            background: rgba(255,255,255,0.04); border: 1px solid rgba(65,105,225,0.28); border-radius: 12px;
+            color: var(--text-main); font-family: inherit; font-size: 0.86rem;
+        }
+        .report-modal-card .block-input:focus-visible { outline: 2px solid var(--blue-glow); outline-offset: 2px; }
+        .confirm-btn:disabled { opacity: 0.55; cursor: progress; transform: none; }
+
+        /* ═══════════════════════════════════════════════════════════════
+           PANEL DE AUDITORÍA — pestañas, origen de la cuarentena, denuncias y autores bloqueados
+        ═══════════════════════════════════════════════════════════════ */
+        .admin-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .admin-tab {
+            flex: 1 1 170px;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 10px 14px;
+            background: rgba(65,105,225,0.06);
+            border: 1px solid rgba(65,105,225,0.25);
+            border-radius: 12px;
+            color: rgba(176,200,255,0.82);
+            font-family: inherit; font-size: 0.84rem; font-weight: 700;
+            cursor: pointer;
+            transition: background 0.16s, border-color 0.16s, color 0.16s;
+        }
+        .admin-tab:hover { background: rgba(65,105,225,0.14); }
+        .admin-tab.active { background: rgba(65,105,225,0.24); border-color: rgba(130,177,255,0.6); color: #fff; }
+        .admin-tab:focus-visible { outline: 2px solid var(--blue-glow); outline-offset: 2px; }
+        .admin-tab-n { min-width: 22px; padding: 1px 7px; border-radius: 50px; background: rgba(255,255,255,0.1); font-size: 0.72rem; text-align: center; }
+        .admin-section[hidden] { display: none; }
+
+        .admin-origin-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: -6px 0 18px; }
+        .origin-chip {
+            padding: 4px 11px; border-radius: 50px; border: 1px solid transparent;
+            font-size: 0.72rem; font-weight: 700; white-space: nowrap;
+        }
+        .origin-chip.ia        { background: rgba(211,47,47,0.1);  border-color: rgba(211,47,47,0.32);  color: #ff8a80; }
+        .origin-chip.denuncias { background: rgba(255,193,7,0.1);  border-color: rgba(255,193,7,0.34);  color: #ffd54f; }
+        .origin-chip.bloqueado { background: rgba(142,36,170,0.14); border-color: rgba(186,104,200,0.38); color: #ce93d8; }
+
+        .qc-badge-cuarentena.denuncias { background: rgba(255,193,7,0.12); border-color: rgba(255,193,7,0.36); color: #ffd54f; }
+        .qc-badge-cuarentena.bloqueado { background: rgba(142,36,170,0.16); border-color: rgba(186,104,200,0.4); color: #ce93d8; }
+        .quarantine-card.origen-denuncias { border-color: rgba(255,193,7,0.24); }
+        .quarantine-card.origen-denuncias::before { background: linear-gradient(180deg, #ffc107 0%, #ff8f00 100%); }
+        .quarantine-card.origen-bloqueado { border-color: rgba(186,104,200,0.28); }
+        .quarantine-card.origen-bloqueado::before { background: linear-gradient(180deg, #8e24aa 0%, #4a148c 100%); }
+
+        .qc-ia-analysis.denuncias { background: rgba(255,193,7,0.07); border-color: rgba(255,193,7,0.24); }
+        .qc-ia-analysis.denuncias .qc-ia-label { color: #ffd54f; }
+        .qc-ia-analysis.denuncias .qc-ia-text  { color: rgba(255,236,179,0.88); }
+        .qc-ia-analysis.bloqueado { background: rgba(142,36,170,0.09); border-color: rgba(186,104,200,0.26); }
+        .qc-ia-analysis.bloqueado .qc-ia-label { color: #ce93d8; }
+        .qc-ia-analysis.bloqueado .qc-ia-text  { color: rgba(240,210,250,0.85); }
+        .qc-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .qc-reason-chip {
+            padding: 3px 10px; border-radius: 50px;
+            background: rgba(255,193,7,0.1); border: 1px solid rgba(255,193,7,0.3);
+            color: #ffd54f; font-size: 0.72rem; font-weight: 600;
+        }
+        .qc-reviewed {
+            margin-bottom: 14px; padding: 9px 13px; border-radius: 10px;
+            background: rgba(76,175,80,0.08); border: 1px solid rgba(76,175,80,0.28);
+            color: #a5d6a7; font-size: 0.78rem; line-height: 1.5;
+        }
+        .qc-actions { flex-wrap: wrap; }
+        .qc-btn { flex: 1 1 150px; }
+        .qc-btn-block {
+            background: linear-gradient(135deg, rgba(255,152,0,0.18), rgba(211,47,47,0.14));
+            border-color: rgba(255,167,38,0.45);
+            color: #ffcc80;
+        }
+        .qc-btn-block:hover {
+            background: linear-gradient(135deg, rgba(255,152,0,0.34), rgba(211,47,47,0.28));
+            box-shadow: 0 4px 20px rgba(255,167,38,0.2);
+            transform: translateY(-2px);
+        }
+
+        .blocked-card {
+            display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+            padding: 14px 16px;
+            background: linear-gradient(135deg, #100d1e, #130920);
+            border: 1px solid rgba(186,104,200,0.26);
+            border-radius: 14px;
+        }
+        .blocked-info { min-width: 0; flex: 1 1 220px; }
+        .blocked-name { font-size: 0.95rem; font-weight: 700; color: #e8d5f5; overflow-wrap: anywhere; }
+        .blocked-meta { margin-top: 3px; font-size: 0.74rem; line-height: 1.55; color: rgba(130,177,255,0.5); overflow-wrap: anywhere; }
+        .blocked-card .qc-btn { flex: 0 0 auto; padding: 9px 18px; font-size: 0.82rem; }
+
         @media (max-width: 640px) {
             .admin-panel-body { padding: 16px 16px 24px; }
             .admin-panel-header { padding: 18px 16px 14px; }
             .qc-actions { flex-direction: column; }
+            .qc-btn { flex: 1 1 auto; }
+            .report-modal-card { padding: 28px 20px 22px; }
+            .up-label { max-width: 70%; }
         }
     </style>
 </head>
@@ -2833,7 +2979,7 @@
                         <strong>Haz clic para subir</strong> o arrastra aquí<br>
                         una foto clara de tu mascota
                     </div>
-                    <div class="upload-formats">JPG · PNG · WEBP · GIF · Máx. 8 MB</div>
+                    <div class="upload-formats">JPG · PNG · WEBP · GIF · La foto se aligera sola antes de subir</div>
                 </div>
                 <input type="file" id="foto-input" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handlePhotoSelect(this)" aria-label="Seleccionar foto">
 
@@ -2970,20 +3116,44 @@
 
         <div class="admin-panel-body">
 
-            <div class="admin-quarantine-count" id="admin-quarantine-count" aria-live="polite">
-                Cargando reportes en cuarentena…
+            <div class="admin-tabs" role="tablist" aria-label="Secciones del panel de auditoría">
+                <button type="button" class="admin-tab active" id="admin-tab-cuarentena" role="tab"
+                        aria-selected="true" aria-controls="admin-section-cuarentena" onclick="showAdminTab('cuarentena')">
+                    ⏸ En cuarentena <span class="admin-tab-n" id="admin-tab-n-cuarentena">…</span>
+                </button>
+                <button type="button" class="admin-tab" id="admin-tab-bloqueados" role="tab"
+                        aria-selected="false" aria-controls="admin-section-bloqueados" onclick="showAdminTab('bloqueados')">
+                    ⛔ Autores bloqueados <span class="admin-tab-n" id="admin-tab-n-bloqueados">…</span>
+                </button>
             </div>
 
-            <div class="admin-quarantine-list"
-                 id="admin-quarantine-list"
-                 role="list"
-                 aria-label="Reportes en cuarentena">
-                <div class="admin-loading-state" aria-label="Cargando">
-                    <i class="fa-solid fa-shield-halved"
-                       style="font-size:2.2rem; margin-bottom:14px; display:block; opacity:0.35;"
-                       aria-hidden="true"></i>
-                    Analizando cuarentena…
+            <!-- Reportes en cuarentena: los dejó la IA, las denuncias de la comunidad o el bloqueo de su autor -->
+            <div class="admin-section" id="admin-section-cuarentena" role="tabpanel" aria-labelledby="admin-tab-cuarentena">
+                <div class="admin-quarantine-count" id="admin-quarantine-count" aria-live="polite">
+                    Cargando reportes en cuarentena…
                 </div>
+
+                <div class="admin-origin-chips" id="admin-origin-chips" aria-label="Reportes en cuarentena según su origen"></div>
+
+                <div class="admin-quarantine-list"
+                     id="admin-quarantine-list"
+                     role="list"
+                     aria-label="Reportes en cuarentena">
+                    <div class="admin-loading-state" aria-label="Cargando">
+                        <i class="fa-solid fa-shield-halved"
+                           style="font-size:2.2rem; margin-bottom:14px; display:block; opacity:0.35;"
+                           aria-hidden="true"></i>
+                        Analizando cuarentena…
+                    </div>
+                </div>
+            </div>
+
+            <!-- Autores bloqueados: lista compacta para revisar y desbloquear -->
+            <div class="admin-section" id="admin-section-bloqueados" role="tabpanel" aria-labelledby="admin-tab-bloqueados" hidden>
+                <div class="admin-quarantine-count" id="admin-blocked-count" aria-live="polite">
+                    Cargando autores bloqueados…
+                </div>
+                <div class="admin-quarantine-list" id="admin-blocked-list" role="list" aria-label="Autores bloqueados"></div>
             </div>
 
         </div>
@@ -3032,6 +3202,85 @@
         <div class="confirm-actions">
             <button type="button" class="confirm-btn confirm-btn-cancel" id="confirm-cancel-btn" onclick="closeConfirm(false)">Cancelar</button>
             <button type="button" class="confirm-btn confirm-btn-ok" id="confirm-ok-btn" onclick="closeConfirm(true)">Aceptar</button>
+        </div>
+    </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
+     REPORTAR UN REPORTE — denuncia de la comunidad
+     Se abre con el botón "Reportar" de una tarjeta ajena. Una denuncia por cuenta de Google; al juntar 5 cuentas distintas
+     el reporte pasa solo a cuarentena hasta que la administración lo revise. Quien no ha iniciado sesión elige el motivo y,
+     al enviar, se le pide la cuenta de Google. Se cierra con "Cancelar", la X, Escape o tocando fuera.
+═══════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="report-modal" role="dialog" aria-modal="true"
+     aria-labelledby="report-modal-title" aria-describedby="report-modal-sub"
+     onclick="if (event.target === this) closeReportModal()">
+    <div class="modal-card report-modal-card">
+        <div class="modal-top-bar" aria-hidden="true"></div>
+        <button type="button" class="modal-close" onclick="closeReportModal()" aria-label="Cerrar">✕</button>
+
+        <h2 class="modal-title" id="report-modal-title">Reportar este reporte</h2>
+        <p class="modal-sub" id="report-modal-sub">
+            ¿Algo no se ve bien en el reporte de <strong id="report-pet-name">—</strong>? Cuéntanos por qué y la administración lo revisará.
+        </p>
+
+        <fieldset class="report-reasons" id="report-reasons">
+            <legend>Motivo</legend>
+            <!-- Lo dibuja openReportModal() -->
+        </fieldset>
+
+        <p class="report-note" id="report-guest-note" hidden>
+            Para evitar abusos, solo las cuentas de Google pueden reportar. Al enviar te pediremos iniciar sesión.
+        </p>
+        <p class="report-note" id="report-help-note">
+            Un solo aviso por cuenta. Si varias personas coinciden, el reporte se oculta mientras se revisa.
+        </p>
+
+        <div class="confirm-actions">
+            <button type="button" class="confirm-btn confirm-btn-cancel" onclick="closeReportModal()">Cancelar</button>
+            <button type="button" class="confirm-btn confirm-btn-ok danger" id="report-send-btn" onclick="sendReportModal()">Enviar reporte</button>
+        </div>
+    </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════
+     BLOQUEAR AUTOR — solo administración (se abre desde el panel de auditoría)
+     Un autor bloqueado ya no puede publicar, editar ni reportar. Se elige qué pasa con sus reportes y se confirma.
+═══════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="block-modal" role="alertdialog" aria-modal="true"
+     aria-labelledby="block-modal-title" aria-describedby="block-modal-sub"
+     onclick="if (event.target === this) closeBlockModal()">
+    <div class="modal-card report-modal-card">
+        <div class="modal-top-bar" aria-hidden="true"></div>
+        <button type="button" class="modal-close" onclick="closeBlockModal()" aria-label="Cerrar">✕</button>
+
+        <h2 class="modal-title" id="block-modal-title">¿Bloquear a este autor?</h2>
+        <p class="modal-sub" id="block-modal-sub">—</p>
+
+        <fieldset class="report-reasons">
+            <legend>¿Qué hacemos con sus reportes?</legend>
+            <label class="report-reason">
+                <input type="radio" name="block-action" value="ocultar" checked>
+                <span>Ocultarlos (a cuarentena)<small>Dejan de verse; los puedes aprobar uno por uno.</small></span>
+            </label>
+            <label class="report-reason">
+                <input type="radio" name="block-action" value="ninguna">
+                <span>Dejarlos como están<small>Solo se le impide publicar, editar y reportar.</small></span>
+            </label>
+            <label class="report-reason">
+                <input type="radio" name="block-action" value="eliminar">
+                <span>Eliminarlos con sus fotos<small>Irreversible.</small></span>
+            </label>
+        </fieldset>
+
+        <label class="field-label" for="block-motivo">Motivo (opcional, solo lo ve la administración)</label>
+        <input type="text" class="block-input" id="block-motivo" maxlength="200" autocomplete="off" placeholder="Ej. publicidad repetida">
+
+        <div class="confirm-actions">
+            <button type="button" class="confirm-btn confirm-btn-cancel" onclick="closeBlockModal()">Cancelar</button>
+            <button type="button" class="confirm-btn confirm-btn-ok danger" id="block-send-btn" onclick="confirmBlockAuthor()">Sí, bloquear autor</button>
         </div>
     </div>
 </div>
@@ -3343,6 +3592,11 @@ const state = {
     draftStash:     null,     // lo escrito para un reporte nuevo, guardado mientras se edita otro
     busy:           new Set(),// ids de reportes con una acción en curso (cambio de estado, borrado)
     focusKeep:      null,     // { doc, action }: botón de acción de una tarjeta propia al que hay que devolver el foco de teclado
+    reported:       new Set(),// ids de reportes que esta persona ya denunció en esta visita (quien lo garantiza es el servidor: una por cuenta)
+    quarantine:     new Map(),// panel de auditoría: reportes en cuarentena que se están mostrando (id → datos)
+    quarantineCapped: false,  // la consulta de cuarentena llegó a su tope: puede haber más reportes que los mostrados
+    blocked:        [],       // panel de auditoría: autores bloqueados (los trae el servidor)
+    adminTab:       'cuarentena',   // pestaña abierta del panel de auditoría: 'cuarentena' | 'bloqueados'
 };
 
 /* ─────────────────────────────────────────────────────────────────
@@ -3366,10 +3620,20 @@ function isConfirmOpen() {
     return document.getElementById('confirm-modal').classList.contains('open');
 }
 
+/* Las ventanas de "Reportar" y de "Bloquear autor" se cierran con Escape, "Cancelar", la X o tocando fuera */
+function isReportOpen() {
+    return document.getElementById('report-modal').classList.contains('open');
+}
+function isBlockOpen() {
+    return document.getElementById('block-modal').classList.contains('open');
+}
+
 function syncScrollLock() {
     const anyLayerOpen = isOathOpen()
         || isAccessDialogOpen()
         || isConfirmOpen()
+        || isReportOpen()
+        || isBlockOpen()
         || document.getElementById('side-menu').classList.contains('open')
         || document.getElementById('contact-modal').classList.contains('open')
         || document.getElementById('admin-panel-overlay').classList.contains('open');
@@ -3441,6 +3705,21 @@ const ACCESS_TEXTS = {
         button: 'Vincular mi cuenta de Google',
     },
 };
+
+/* Los mismos dos casos, cuando la cuenta se pide para REPORTAR un reporte ajeno (botón "Reportar" de una tarjeta) */
+const ACCESS_TEXTS_REPORTAR = {
+    entrar: {
+        title:  'Inicia sesión para reportar',
+        desc:   'Para evitar abusos, solo las cuentas de Google pueden reportar un reporte, una vez por cuenta. Tu aviso no se muestra al autor. La Red sigue siendo 100% gratuita y puedes consultarla sin cuenta.',
+        button: 'Iniciar sesión con Google',
+    },
+    vincular: {
+        title:  'Un último paso para reportar',
+        desc:   'Tu sesión actual aún no tiene una cuenta de Google. Vincúlala para reportar: conservas tu cuenta, tus puntos y tu membresía.',
+        button: 'Vincular mi cuenta de Google',
+    },
+};
+let accessPurpose = 'publicar';   // para qué se pide la cuenta ('publicar' | 'reportar'): cambia los textos de la ventana
 
 /* Errores en los que lo más útil es abrir la página en Chrome o Safari */
 const NEEDS_OTHER_BROWSER = new Set([
@@ -3582,7 +3861,7 @@ function setAccessStatus(text) {
    o 'sin-auth' (Firebase Auth no cargó). */
 function openAccessDialog(mode) {
     const overlay = document.getElementById('acceso-overlay');
-    const texts   = ACCESS_TEXTS[mode === 'vincular' ? 'vincular' : 'entrar'];
+    const texts   = (accessPurpose === 'reportar' ? ACCESS_TEXTS_REPORTAR : ACCESS_TEXTS)[mode === 'vincular' ? 'vincular' : 'entrar'];
     const btn     = document.getElementById('acceso-google-btn');
 
     document.getElementById('acceso-title').textContent        = texts.title;
@@ -3632,7 +3911,8 @@ function finishAccessDialog(user) {
 /* Garantiza una sesión de Google. Si ya existe resuelve al instante con el usuario; si no, abre la
    ventana de acceso y resuelve con el usuario cuando termina de entrar, o con null si la persona
    elige "Ahora no". Es lo que usan "Publicar" y las entradas "Iniciar sesión". */
-async function requestAccess() {
+async function requestAccess(purpose = 'publicar') {
+    accessPurpose = purpose;
     if (authReady) {
         await waitForAuth(AUTH_WAIT_MS);   // si hay una sesión guardada, Firebase la restaura antes de pedir otra
         const current = auth.currentUser;
@@ -3784,13 +4064,23 @@ async function signOutUser() {
 
 /* ─────────────────────────────────────────────────────────────────
    PHOTO HANDLING
-   Una foto nueva (reporte nuevo, o reemplazo al editar) se elige aquí y viaja con el formulario al backend,
-   que valida su formato real, la guarda en Storage y borra la anterior. Al editar, la vista previa muestra la
-   foto actual del reporte hasta que se elige otra (o se quita).
+   Una foto nueva (reporte nuevo, o reemplazo al editar) se elige aquí, se ALIGERA en el propio dispositivo (Canvas:
+   lado mayor 1200 px, JPEG calidad 0.86) y viaja con el formulario al backend, que valida su formato real, la
+   revisa con IA, la guarda en Storage y borra la anterior. Una foto de celular de 3–8 MB pasa a ~150–400 KB: se sube
+   en una fracción del tiempo y se descarga igual de rápido en cada tarjeta del feed. Al editar, la vista previa muestra
+   la foto actual del reporte hasta que se elige otra (o se quita).
 ───────────────────────────────────────────────────────────────── */
-const PHOTO_MAX_BYTES = 8 * 1024 * 1024;
+const PHOTO_PICK_MAX_BYTES   = 30 * 1024 * 1024;   // lo máximo que se deja ELEGIR: se aligera aquí, antes de subir
+const PHOTO_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;    // tope del servidor (y de un GIF, que no se puede aligerar)
+const PHOTO_MAX_SIDE         = 1200;               // lado mayor de la foto que se sube, en píxeles
+const PHOTO_JPEG_QUALITY     = 0.86;               // a este nivel la diferencia no se nota en la foto de una mascota
+const PHOTO_LIGHT_BYTES      = 350 * 1024;         // una foto de hasta 1200 px que ya pesa menos que esto se sube tal cual
 const PHOTO_TYPES     = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const PHOTO_EXT_TYPE  = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
+
+const photoJobs       = new Map();       // archivo elegido → promesa de su versión aligerada (el trabajo no se repite)
+const optimizedPhotos = new WeakMap();   // archivo listo para subir → el texto con que se describe bajo la vista previa
+let   previewUrl      = null;            // URL temporal de la vista previa (se libera al cambiar de foto)
 
 function handlePhotoSelect(input) {
     const file = input.files && input.files[0];
@@ -3829,27 +4119,143 @@ function validateAndPreview(file) {
         input.value = '';
         return;
     }
-    if (file.size > PHOTO_MAX_BYTES) { showToast('La imagen no debe superar 8 MB', 'error'); input.value = ''; return; }
-    if (file.size === 0)             { showToast('Ese archivo está vacío. Elige otra foto.', 'error'); input.value = ''; return; }
+    if (file.size === 0) { showToast('Ese archivo está vacío. Elige otra foto.', 'error'); input.value = ''; return; }
+    // Un GIF no se puede aligerar (se perdería la animación): sube como está y debe caber en el tope del servidor.
+    // Cualquier otra imagen se aligera antes de subir, así que se deja elegir una foto original grande.
+    if (type === 'image/gif' ? file.size > PHOTO_UPLOAD_MAX_BYTES : file.size > PHOTO_PICK_MAX_BYTES) {
+        showToast(type === 'image/gif' ? 'Un GIF no puede pesar más de 8 MB.' : 'La imagen no debe superar 30 MB.', 'error');
+        input.value = '';
+        return;
+    }
 
+    // El original ya sirve de vista previa; se cambia por la versión aligerada en cuanto está lista (suele tardar menos de un segundo)
     state.selectedPhoto = file;
     state.removePhoto   = false;
     renderPhotoState();
     loadPhotoPreview(file);
+    warmServer();   // si eligió una foto va a publicar: el servidor despierta mientras se prepara la foto
+    prepararFoto(file).then((res) => {
+        if (state.selectedPhoto !== file) return;   // mientras tanto se eligió otra foto o se descartó
+        state.selectedPhoto = res.file;
+        renderPhotoState();
+    }).catch((err) => {
+        if (state.selectedPhoto !== file) return;
+        state.selectedPhoto = null;
+        input.value = '';
+        renderPhotoState();
+        showToast((err && err.message) || 'No pude leer esa foto. Prueba con otra imagen.', 'error');
+    });
 }
 
-/* Muestra la miniatura del archivo elegido (se lee en el dispositivo; no se sube nada todavía) */
+/* Muestra la miniatura del archivo elegido (se lee en el dispositivo con una URL temporal: no copia la foto ni sube nada) */
 function loadPhotoPreview(file) {
-    document.getElementById('preview-img').removeAttribute('src');
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        if (state.selectedPhoto !== file) return;   // mientras tanto se eligió otra foto o se descartó
-        document.getElementById('preview-img').src = ev.target.result;
-        // Indicador de calidad según el peso del archivo (aproximación)
-        const pct = Math.min(100, Math.round((file.size / (2 * 1024 * 1024)) * 100));
-        setTimeout(() => { document.getElementById('preview-bar').style.width = pct + '%'; }, 100);
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+    previewUrl = URL.createObjectURL(file);
+    document.getElementById('preview-img').src = previewUrl;
+}
+
+/* ── Aligerar la foto en el dispositivo ──────────────────────────────────────
+   Decodifica la imagen (el navegador aplica su orientación EXIF), la reduce a un máximo de PHOTO_MAX_SIDE px por su lado
+   mayor y la guarda como JPEG. Reduce en pasos de la mitad mientras sobre mucho (promedia píxeles: sale más nítida que
+   con un solo salto grande). Un PNG con transparencia se pinta sobre blanco para que no quede negro. Devuelve
+   { file, nota }: el archivo listo para subir y su descripción. Si la foto ya es ligera, o el JPEG saldría más pesado
+   que el original, se sube el original. Si el navegador no puede decodificarla, se sube tal cual si cabe en el tope. */
+function loadImageElement(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload  = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo decodificar la imagen')); };
+        img.src = url;
+    });
+}
+
+function drawScaled(img, width, height, targetW, targetH) {
+    let source = img, sw = width, sh = height;
+    while (sw / 2 >= targetW && sh / 2 >= targetH) {
+        const nw = Math.max(1, Math.floor(sw / 2));
+        const nh = Math.max(1, Math.floor(sh / 2));
+        const step = document.createElement('canvas');
+        step.width = nw; step.height = nh;
+        const sctx = step.getContext('2d');
+        sctx.imageSmoothingEnabled = true; sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(source, 0, 0, nw, nh);
+        if (source !== img) { source.width = 0; source.height = 0; }   // libera la memoria del paso anterior
+        source = step; sw = nw; sh = nh;
+    }
+    const out = document.createElement('canvas');
+    out.width = targetW; out.height = targetH;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, targetW, targetH);
+    if (source !== img) { source.width = 0; source.height = 0; }
+    return out;
+}
+
+async function optimizePhoto(file) {
+    const type = photoType(file);
+    const asIs = () => {
+        if (file.size > PHOTO_UPLOAD_MAX_BYTES) {
+            throw Object.assign(new Error('La foto pesa demasiado y no pude aligerarla. Elige una más ligera.'), { codigo: 'foto_local' });
+        }
+        return { file, nota: fmtSize(file.size) };
     };
-    reader.readAsDataURL(file);
+    if (type === 'image/gif') return asIs();
+
+    let img;
+    try { img = await loadImageElement(file); } catch { return asIs(); }
+    const width = img.naturalWidth, height = img.naturalHeight;
+    if (!width || !height) return asIs();
+
+    const scale   = Math.min(1, PHOTO_MAX_SIDE / Math.max(width, height));
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+    if (scale === 1 && file.size <= PHOTO_LIGHT_BYTES) return asIs();   // ya es ligera: no hay nada que ganar
+
+    let blob = null;
+    try {
+        const canvas = drawScaled(img, width, height, targetW, targetH);
+        blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', PHOTO_JPEG_QUALITY));
+        canvas.width = 0; canvas.height = 0;
+    } catch { blob = null; }
+    if (!blob || blob.type !== 'image/jpeg') return asIs();
+    if (scale === 1 && blob.size >= file.size && file.size <= PHOTO_UPLOAD_MAX_BYTES) return asIs();   // volver a codificarla solo la engordaría
+
+    const name = ((file.name || 'foto').replace(/\.[^.]+$/, '') || 'foto') + '.jpg';
+    const out  = new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified || Date.now() });
+    return { file: out, nota: `Aligerada: ${fmtSize(file.size)} → ${fmtSize(out.size)} · ${targetW}×${targetH} px` };
+}
+
+/* Aligera la foto una sola vez (el resultado queda guardado) y la registra como lista para subir */
+function prepararFoto(file) {
+    if (optimizedPhotos.has(file)) return Promise.resolve({ file, nota: optimizedPhotos.get(file) });
+    let job = photoJobs.get(file);
+    if (!job) {
+        job = optimizePhoto(file).then(
+            (res) => { optimizedPhotos.set(res.file, res.nota); photoJobs.delete(file); return res; },
+            (err) => { photoJobs.delete(file); throw err; }
+        );
+        photoJobs.set(file, job);
+    }
+    return job;
+}
+
+/* La foto que se va a subir, ya aligerada. Si todavía se está preparando (o se guardó como borrador antes de terminar),
+   espera con un aviso honesto en la barra de progreso. */
+async function settlePhoto() {
+    const photo = state.selectedPhoto;
+    if (!photo || optimizedPhotos.has(photo)) return photo;
+    setProgress('Preparando la foto…', 0);
+    try {
+        const res = await prepararFoto(photo);
+        if (state.selectedPhoto === photo) { state.selectedPhoto = res.file; renderPhotoState(); }
+        return res.file;
+    } catch (err) {
+        hideProgress();
+        throw err;
+    }
 }
 
 /* Dibuja la zona de foto según el estado: sin foto (zona de subida), foto elegida, o —al editar— la foto actual del reporte */
@@ -3865,12 +4271,19 @@ function renderPhotoState() {
         wrap.classList.remove('is-current');
         zone.style.display = 'none';
         note.hidden = true;
-        document.getElementById('preview-fname').textContent = state.selectedPhoto.name;
-        document.getElementById('preview-fsize').textContent = fmtSize(state.selectedPhoto.size);
+        const file = state.selectedPhoto;
+        document.getElementById('preview-fname').textContent = file.name;
+        // Mientras se aligera se dice; al terminar, lo que se logró ("Aligerada: 3.2 MB → 214 KB · 1200×900 px")
+        document.getElementById('preview-fsize').textContent = optimizedPhotos.has(file)
+            ? optimizedPhotos.get(file)
+            : `${fmtSize(file.size)} · Aligerando la foto…`;
+        // Indicador de peso (aproximación): la barra baja cuando la foto queda aligerada
+        document.getElementById('preview-bar').style.width = Math.min(100, Math.round((file.size / (2 * 1024 * 1024)) * 100)) + '%';
     } else if (existing && !state.removePhoto) {
         wrap.classList.add('visible', 'is-current');
         zone.style.display = 'none';
         note.hidden = true;
+        if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
         img.src = existing;
         document.getElementById('preview-fname').textContent = 'Foto actual del reporte';
         document.getElementById('preview-fsize').textContent = 'Puedes cambiarla o quitarla';
@@ -3918,6 +4331,32 @@ function getApiUrl() {
         : 'https://regina-valentina-938250627989.us-central1.run.app';
 }
 
+/* ── Despertar el servidor ANTES de necesitarlo ──────────────────────────────
+   El servidor se apaga cuando nadie lo usa (así no cuesta nada) y la primera petición tras un rato de calma arranca un
+   contenedor desde cero: decenas de segundos en el peor caso. Y una petición con sesión (Authorization) obliga al navegador
+   a mandar primero una consulta de verificación (preflight); si el servidor sigue arrancando, la petición real puede caer en
+   un segundo arranque. Por eso, en cuanto la persona muestra intención de usar el servidor (empieza a llenar el formulario,
+   elige una foto, toca Reportar, abre el panel…), se le hace UNA consulta GET simple a /precalentar —sin cabeceras
+   especiales, sin preflight— y la petición real espera a que termine. No hay temporizadores ni consultas repetidas: es una
+   sola llamada, solo cuando hace falta y como mucho una cada pocos minutos. */
+const WARM_FRESH_MS   = 4 * 60 * 1000;   // una instancia despierta sigue así varios minutos: no se vuelve a preguntar antes
+const WARM_TIMEOUT_MS = 70000;           // un arranque en frío completo cabe de sobra
+const warmState = { at: 0, promise: null };
+
+function warmServer() {
+    if (warmState.promise) return warmState.promise;
+    if (Date.now() - warmState.at < WARM_FRESH_MS) return Promise.resolve(true);
+    const control = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer   = control ? setTimeout(() => control.abort(), WARM_TIMEOUT_MS) : null;
+    // no-cors: solo importa que el servidor conteste (no se lee la respuesta), y así la consulta nunca pide preflight
+    warmState.promise = fetch(getApiUrl() + '/precalentar', {
+        method: 'GET', mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: control ? control.signal : undefined,
+    }).then(() => { warmState.at = Date.now(); return true; })
+      .catch(() => false)                  // sin red o tiempo agotado: la petición real lo reportará con su propio aviso
+      .finally(() => { if (timer) clearTimeout(timer); warmState.promise = null; });
+    return warmState.promise;
+}
+
 function apiError(status, data) {
     return Object.assign(new Error((data && data.error) || ''), { status, codigo: (data && data.codigo) || '' });
 }
@@ -3953,6 +4392,8 @@ async function apiRescate(method, path, { fields, photo, onUpload } = {}) {
     const user = authReady ? auth.currentUser : null;
     if (!user) throw Object.assign(new Error(''), { status: 401, codigo: 'sesion_invalida' });
 
+    await warmServer();   // si el servidor dormía, el arranque ocurre aquí y no a mitad de la petición con la foto
+
     for (let attempt = 0; attempt < 2; attempt++) {
         const token = await user.getIdToken(attempt > 0);
         const { status, data } = await sendRequest(method, path, token, body, onUpload);
@@ -3968,6 +4409,7 @@ function apiErrorMessage(err, accion) {
     const code = String((err && (err.codigo || err.code)) || '');
     if (code === 'red' || code === 'auth/network-request-failed') return 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
     if (code === 'tiempo') return 'El servidor tardó demasiado en responder. Inténtalo de nuevo en un momento.';
+    if (code === 'foto_local') return err.message;   // la foto no se pudo preparar en el dispositivo (ya viene en español)
     if (code === 'sesion_invalida' || code.startsWith('auth/')) return 'Tu sesión venció. Cierra sesión, vuelve a entrar con Google e inténtalo de nuevo.';
     if (err && err.status && err.message) return err.message;
     return `No pude ${accion} en este momento. Inténtalo de nuevo en un momento.`;
@@ -3984,20 +4426,46 @@ function hideProgress() {
     document.getElementById('up-bar').style.width = '0%';
 }
 
-/* Ejecuta una petición mostrando el avance: subida de la foto y luego "revisando y guardando"; si el servidor
-   estaba dormido, un aviso para que la espera no parezca un fallo */
+/* Ejecuta una petición mostrando en qué etapa va, y SOLO la etapa en la que de verdad está:
+     1. "Preparando la foto…"        aligerar la foto en el dispositivo (lo avisa settlePhoto(), antes de llamar aquí)
+     2. "Despertando el servidor…"   solo si el servidor dormía y tarda en contestar (si ya estaba despierto no aparece)
+     3. "Subiendo foto… NN%"         los bytes de la foto viajando (avance real del navegador)
+     4. "Revisando con IA y guardando…"  el servidor revisa texto y foto con IA y guarda la foto a la vez
+   Así "Subiendo foto… 0%" ya no tapa una espera que en realidad era el arranque del servidor. */
 async function withProgress(hasPhoto, task) {
-    let uploaded = !hasPhoto;
-    setProgress(hasPhoto ? 'Subiendo foto… 0%' : 'Enviando…', 0);
-    const slow = setTimeout(() => { if (uploaded) setProgress('El servidor estaba descansando; ya casi… 🐾', 100); }, 9000);
+    let waking = true, reviewing = false;
+    setProgress('Conectando con el servidor…', 0);
+    const wakeNote = setTimeout(() => {
+        if (waking) setProgress('Despertando el servidor… la primera vez tarda unos segundos 🐾', 0);
+    }, 1200);
+    let slowReview = null;
+    const startReview = () => {
+        if (slowReview) clearTimeout(slowReview);
+        reviewing = true;
+        setProgress('Revisando con IA y guardando…', 100);
+        slowReview = setTimeout(() => {
+            if (reviewing) setProgress('La revisión está tardando un poco más de lo normal… ya casi 🐾', 100);
+        }, 12000);
+    };
     const onUpload = (fraction) => {
-        if (fraction >= 1) { uploaded = true; setProgress('Revisando y guardando…', 100); }
-        else setProgress(`Subiendo foto… ${Math.round(fraction * 100)}%`, fraction * 100);
+        if (fraction >= 1) { if (!reviewing) startReview(); return; }
+        // Un reintento (token renovado) vuelve a subir la foto desde cero: la etapa vuelve a ser "Subiendo"
+        if (slowReview) { clearTimeout(slowReview); slowReview = null; }
+        reviewing = false;
+        setProgress(`Subiendo foto… ${Math.round(fraction * 100)}%`, fraction * 100);
     };
     try {
+        await warmServer();
+        waking = false;
+        clearTimeout(wakeNote);
+        if (hasPhoto) setProgress('Subiendo foto… 0%', 0);
+        else          startReview();          // sin foto no hay subida: el servidor revisa y guarda de inmediato
         return await task(onUpload);
     } finally {
-        clearTimeout(slow);
+        waking = false;
+        reviewing = false;
+        clearTimeout(wakeNote);
+        if (slowReview) clearTimeout(slowReview);
         hideProgress();
     }
 }
@@ -4086,9 +4554,10 @@ async function submitReport() {
 }
 
 async function publishReport(form, { sinFoto = false } = {}) {
-    const photo = sinFoto ? null : state.selectedPhoto;
+    let photo = null;
     setSubmitBusy(true);
     try {
+        photo = sinFoto ? null : await settlePhoto();   // "Preparando la foto…" solo si aún no terminó de aligerarse
         const fields = {
             nombre_mascota: form.nombre,
             especie:        form.especie,
@@ -4187,6 +4656,7 @@ async function startEdit(docId) {
     const report = findMine(docId);
     if (!report) return;
     if (publishFlowActive) { showToast('Espera a que termine el envío en curso.', 'info'); return; }
+    warmServer();   // va a guardar cambios: el servidor despierta mientras edita
     if (state.editing && state.editing._docId === docId) { scrollToCreator(); return; }
     if (state.editing && collectEditChanges(readForm()).changed) {
         const ok = await askConfirm({
@@ -4264,11 +4734,12 @@ function renderEditMode() {
 
 async function saveEdit(form) {
     const original = state.editing;
-    const { fields, photo, changed } = collectEditChanges(form);
+    const { fields, changed } = collectEditChanges(form);
     if (!changed) { showToast('No hay cambios que guardar.', 'info'); return; }
 
     setSubmitBusy(true);
     try {
+        const photo = await settlePhoto();   // la foto de reemplazo ya aligerada (null si no se cambió)
         const data = await withProgress(!!photo, (onUpload) => apiRescate('PATCH', reportPath(original._docId), { fields, photo, onUpload }));
         if (data.sin_cambios)            showToast('No había cambios que guardar.', 'info');
         else if (data.publicado === false) showToast('Guardamos tus cambios, pero el reporte quedó en revisión: no se verá en la Red hasta que se apruebe.', 'info');
@@ -4597,7 +5068,7 @@ function buildCard(r) {
     const timeAgo     = formatTimeAgo(r.fecha ? (r.fecha.toDate ? r.fecha.toDate() : new Date(r.fecha_iso)) : null);
 
     const photoHtml = r.foto_url
-        ? `<img class="card-photo" src="${escapeAttr(r.foto_url)}" alt="Foto de ${nombre}" loading="lazy"
+        ? `<img class="card-photo" src="${escapeAttr(r.foto_url)}" alt="Foto de ${nombre}" loading="lazy" decoding="async"
                onerror="this.outerHTML='<div class=\\'card-no-photo\\'><i class=\\'fa-solid fa-paw\\'></i><span>Sin foto</span></div>'">`
         : `<div class="card-no-photo"><i class="fa-solid fa-paw" aria-hidden="true"></i><span>Sin foto disponible</span></div>`;
 
@@ -4626,6 +5097,15 @@ function buildCard(r) {
         </div>
     </div>` : '';
 
+    /* "Reportar": discreto, solo en los reportes de OTRAS personas (visible para todos; quien no ha iniciado sesión
+       elige el motivo y se le pide la cuenta de Google al enviar). Tras reportar queda "Reportado ✓". */
+    const reportHtml = mine ? '' : (state.reported.has(r._docId)
+        ? `<span class="report-link done" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Reportado</span>`
+        : `<button type="button" class="report-link" data-doc="${docId}" onclick="openReportModal('${docId}', event)"
+                   aria-label="Reportar el reporte de ${nombre}" title="Reportar este reporte">
+               <i class="fa-regular fa-flag" aria-hidden="true"></i> Reportar
+           </button>`);
+
     return `
 <article class="report-card${mine ? ' is-mine' : ''}${isEditing ? ' is-editing' : ''}" role="listitem" tabindex="0"
          aria-label="Reporte de mascota: ${nombre}, estado ${badgeText}, zona ${zona}">
@@ -4650,6 +5130,7 @@ function buildCard(r) {
             <div class="card-meta-row">
                 <i class="fa-solid fa-user" aria-hidden="true"></i>
                 Reportado por ${autor}
+                ${reportHtml}
             </div>
         </div>
         <div class="card-footer">
@@ -4821,6 +5302,107 @@ async function copyText(text) {
 }
 
 /* ─────────────────────────────────────────────────────────────────
+   DENUNCIAS DE LA COMUNIDAD — botón "Reportar" de las tarjetas ajenas
+   Cada cuenta de Google puede denunciar un reporte una sola vez (el servidor lo garantiza) y no el suyo. Al juntar
+   5 cuentas distintas el reporte pasa solo a cuarentena y deja de verse hasta que la administración lo revise.
+   Quien no ha iniciado sesión elige el motivo y, al enviar, se le pide la cuenta de Google.
+───────────────────────────────────────────────────────────────── */
+const REPORT_REASONS = [
+    ['spam',     'Spam o publicidad'],
+    ['venta',    'Venta o cobro por el animal'],
+    ['falso',    'Reporte falso o engañoso'],
+    ['ofensivo', 'Contenido ofensivo'],
+    ['foto',     'Foto inapropiada o ajena'],
+    ['otro',     'Otro motivo'],
+];
+const REPORT_REASON_LABEL = Object.fromEntries(REPORT_REASONS);
+
+let reportTarget      = null;    // id del reporte que se está denunciando
+let reportSending     = false;
+let reportReturnFocus = null;    // elemento que tenía el foco al abrir la ventana
+
+function setReportBusy(busy) {
+    const btn = document.getElementById('report-send-btn');
+    btn.disabled = busy;
+    if (busy) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+}
+
+function openReportModal(docId, event) {
+    if (event) event.stopPropagation();
+    const r = state.reports.find((x) => x._docId === docId);
+    if (!r || isMine(r)) return;   // el botón no se dibuja en los reportes propios; esto es solo un seguro
+    if (state.reported.has(docId)) { showToast('Ya reportaste este reporte. ¡Gracias por ayudar a cuidar la Red! 🐾', 'info'); return; }
+
+    reportTarget = docId;
+    document.getElementById('report-pet-name').textContent = r.nombre_mascota || 'esta mascota';
+    document.getElementById('report-reasons').innerHTML = '<legend>Motivo</legend>' + REPORT_REASONS.map(([value, label]) =>
+        `<label class="report-reason"><input type="radio" name="report-reason" value="${value}"><span>${escapeHtml(label)}</span></label>`
+    ).join('');
+    document.getElementById('report-guest-note').hidden   = !!state.currentUser;
+    document.getElementById('report-send-btn').textContent = state.currentUser ? 'Enviar reporte' : 'Iniciar sesión y enviar';
+    setReportBusy(false);
+    reportReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.getElementById('report-modal').classList.add('open');
+    syncScrollLock();
+    warmServer();   // va a enviar: el servidor despierta mientras elige el motivo
+    setTimeout(() => { const first = document.querySelector('#report-reasons input'); if (first) first.focus(); }, 60);
+}
+
+function closeReportModal() {
+    document.getElementById('report-modal').classList.remove('open');
+    syncScrollLock();
+    reportTarget = null;
+    const back = reportReturnFocus;
+    reportReturnFocus = null;
+    if (back && document.contains(back)) back.focus();
+}
+
+/* La denuncia quedó registrada (o ya lo estaba): la tarjeta pasa a "Reportado" y la ventana se cierra */
+function markReported(docId) {
+    state.reported.add(docId);
+    if (reportTarget === docId && isReportOpen()) closeReportModal();
+    renderFeed();
+}
+
+async function sendReportModal() {
+    if (reportSending || !reportTarget) return;
+    const checked = document.querySelector('#report-reasons input[name="report-reason"]:checked');
+    if (!checked) { showToast('Elige el motivo de tu reporte.', 'error'); return; }
+    const target = reportTarget, motivo = checked.value;
+
+    reportSending = true;
+    setReportBusy(true);
+    try {
+        const user = await requestAccess('reportar');   // sin sesión se abre la ventana de Google; "Ahora no" cancela sin enviar nada
+        if (!user) return;
+        await apiRescate('POST', `${reportPath(target)}/denunciar`, { fields: { motivo } });
+        markReported(target);
+        showToast('¡Gracias! Enviamos tu aviso a la administración 🐾', 'success');
+    } catch (err) {
+        console.error('[Rescate] Error al reportar:', err);
+        const code = err && err.codigo;
+        if (code === 'ya_denunciado') {
+            markReported(target);
+            showToast(apiErrorMessage(err, 'enviar tu reporte'), 'info');
+        } else if (code === 'no_publicado') {
+            if (reportTarget === target && isReportOpen()) closeReportModal();
+            showToast(apiErrorMessage(err, 'enviar tu reporte'), 'info');
+        } else if (code === 'no_existe') {
+            if (reportTarget === target && isReportOpen()) closeReportModal();
+            state.reports = state.reports.filter((x) => x._docId !== target);
+            updateStats();
+            renderFeed();
+            showToast('Ese reporte ya no existe.', 'info');
+        } else {
+            showToast(apiErrorMessage(err, 'enviar tu reporte'), 'error');
+        }
+    } finally {
+        reportSending = false;
+        setReportBusy(false);
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────
    ADMIN TRUST & SAFETY — RBAC + Audit Panel
    Emails autorizados definidos aquí y en el backend (DIRECTOR_EMAIL).
    La verificación ocurre en auth.onAuthStateChanged → checkAdminAccess().
@@ -4845,7 +5427,10 @@ function openAuditPanel() {
     overlay.classList.add('open');
     overlay.setAttribute('aria-hidden', 'false');
     syncScrollLock();
+    warmServer();   // la lista de autores bloqueados y todas las acciones de la administración pasan por el servidor
+    showAdminTab('cuarentena');
     loadQuarantinePosts();
+    loadBlockedAuthors();
 }
 
 function closeAuditPanel() {
@@ -4855,14 +5440,49 @@ function closeAuditPanel() {
     syncScrollLock();
 }
 
+/* Pestañas del panel: reportes en cuarentena | autores bloqueados */
+function showAdminTab(tab) {
+    state.adminTab = tab === 'bloqueados' ? 'bloqueados' : 'cuarentena';
+    ['cuarentena', 'bloqueados'].forEach((name) => {
+        const active = name === state.adminTab;
+        const btn = document.getElementById('admin-tab-' + name);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        document.getElementById('admin-section-' + name).hidden = !active;
+    });
+}
+
 /* ─────────────────────────────────────────────────────────────────
    QUARANTINE LOADER — Consulta Firestore: estado_moderacion == cuarentena
-   Usa single-field query (sin orderBy) para evitar composite index.
-   Ordenamiento cronológico por fecha_iso client-side.
+   Una sola consulta con tope (ADMIN_QUARANTINE_LIMIT): el panel nunca descarga la colección entera ni deja un
+   listener abierto. Usa single-field query (sin orderBy) para evitar composite index; el orden se hace aquí.
+   Un reporte puede estar en cuarentena por tres orígenes (campo origen_cuarentena):
+     · ia               la moderación automática (texto con Claude; texto + foto con Gemini) lo retuvo
+     · denuncias        5 cuentas distintas lo denunciaron (auto-cuarentena)
+     · autor_bloqueado  la administración bloqueó a su autor y eligió ocultar sus reportes
+   Los reportes que quedaron en cuarentena antes de existir las denuncias no traen el campo: los dejó la IA.
 ───────────────────────────────────────────────────────────────── */
+const ADMIN_QUARANTINE_LIMIT = 100;
+const QUARANTINE_ORIGINS = {
+    ia:              { chip: '🤖 Por IA',              badge: '🤖 IA',            css: 'ia',        label: 'Análisis IA' },
+    denuncias:       { chip: '🚩 Por denuncias',       badge: '🚩 Denuncias',     css: 'denuncias', label: 'Denuncias de la comunidad' },
+    autor_bloqueado: { chip: '⛔ Autor bloqueado',     badge: '⛔ Autor bloqueado', css: 'bloqueado', label: 'Autor bloqueado' },
+};
+
+function quarantineOrigin(r) {
+    return Object.prototype.hasOwnProperty.call(QUARANTINE_ORIGINS, r.origen_cuarentena) ? r.origen_cuarentena : 'ia';
+}
+
+/* Momento en que quedó en cuarentena (los más recientes primero); sin él, la fecha de publicación */
+function quarantineTime(r) {
+    if (r.cuarentena_en && typeof r.cuarentena_en.toMillis === 'function') return r.cuarentena_en.toMillis();
+    return Date.parse(r.fecha_iso || '') || 0;
+}
+
 function loadQuarantinePosts() {
     const list  = document.getElementById('admin-quarantine-list');
     const count = document.getElementById('admin-quarantine-count');
+    document.getElementById('admin-origin-chips').innerHTML = '';
 
     list.innerHTML = `
         <div class="admin-loading-state">
@@ -4874,30 +5494,18 @@ function loadQuarantinePosts() {
 
     db.collection(RESCUE_COLLECTION)
         .where('estado_moderacion', '==', 'cuarentena')
+        .limit(ADMIN_QUARANTINE_LIMIT)
         .get()
         .then((snapshot) => {
-            const docs = snapshot.docs
-                .map(d => ({ ...d.data(), _docId: d.id }))
-                .sort((a, b) => (b.fecha_iso || '').localeCompare(a.fecha_iso || ''));
-
-            if (docs.length === 0) {
-                count.textContent = '✅ Sin reportes en cuarentena. La red está limpia.';
-                list.innerHTML = `
-                    <div class="admin-empty-state">
-                        <h3>✅ Cuarentena vacía</h3>
-                        <p>Todos los reportes han sido revisados. La red de rescate está protegida.</p>
-                    </div>`;
-                return;
-            }
-
-            count.textContent =
-                `⚠️ ${docs.length} reporte${docs.length !== 1 ? 's' : ''} en cuarentena esperando tu revisión.`;
-            list.innerHTML = docs.map(r => buildQuarantineCard(r)).join('');
+            state.quarantine = new Map(snapshot.docs.map((d) => [d.id, { ...d.data(), _docId: d.id }]));
+            state.quarantineCapped = snapshot.size >= ADMIN_QUARANTINE_LIMIT;
+            renderQuarantine();
         })
         .catch((err) => {
             console.error('[Admin] Error al cargar cuarentena:', err);
             const isIndexErr = err.code === 'failed-precondition';
             count.textContent = '❌ Error al cargar la cuarentena.';
+            document.getElementById('admin-tab-n-cuarentena').textContent = '!';
             list.innerHTML = `
                 <div class="admin-loading-state">
                     ${isIndexErr
@@ -4906,6 +5514,36 @@ function loadQuarantinePosts() {
                     }
                 </div>`;
         });
+}
+
+/* Dibuja la pestaña de cuarentena desde state.quarantine: contador, desglose por origen y tarjetas */
+function renderQuarantine() {
+    const list   = document.getElementById('admin-quarantine-list');
+    const count  = document.getElementById('admin-quarantine-count');
+    const chips  = document.getElementById('admin-origin-chips');
+    const docs   = [...state.quarantine.values()].sort((a, b) => quarantineTime(b) - quarantineTime(a));
+    document.getElementById('admin-tab-n-cuarentena').textContent = String(docs.length) + (state.quarantineCapped ? '+' : '');
+
+    if (docs.length === 0) {
+        count.textContent = '✅ Sin reportes en cuarentena. La red está limpia.';
+        chips.innerHTML = '';
+        list.innerHTML = `
+            <div class="admin-empty-state">
+                <h3>✅ Cuarentena vacía</h3>
+                <p>Todos los reportes han sido revisados. La red de rescate está protegida.</p>
+            </div>`;
+        return;
+    }
+
+    const byOrigin = { ia: 0, denuncias: 0, autor_bloqueado: 0 };
+    docs.forEach((r) => { byOrigin[quarantineOrigin(r)]++; });
+    count.textContent = `⚠️ ${docs.length} reporte${docs.length !== 1 ? 's' : ''} en cuarentena esperando tu revisión.`
+        + (state.quarantineCapped ? ` Se muestran los ${ADMIN_QUARANTINE_LIMIT} más recientes: al resolverlos, vuelve a abrir el panel para ver el resto.` : '');
+    chips.innerHTML = Object.keys(QUARANTINE_ORIGINS)
+        .filter((key) => byOrigin[key] > 0)
+        .map((key) => `<span class="origin-chip ${QUARANTINE_ORIGINS[key].css}">${QUARANTINE_ORIGINS[key].chip}: ${byOrigin[key]}</span>`)
+        .join('');
+    list.innerHTML = docs.map((r) => buildQuarantineCard(r)).join('');
 }
 
 function buildQuarantineCard(r) {
@@ -4919,10 +5557,43 @@ function buildQuarantineCard(r) {
     const fechaStr  = r.fecha_iso
         ? new Date(r.fecha_iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
         : 'Fecha desconocida';
-    const motivo    = escapeHtml(r.motivo_ia || 'Sin análisis registrado por la IA.');
+
+    const origin = quarantineOrigin(r);
+    const meta   = QUARANTINE_ORIGINS[origin];
+
+    // Qué se le muestra a la administración según quién lo retuvo
+    let analysis;
+    if (origin === 'denuncias') {
+        const total   = Number(r.denuncias_total) || 0;
+        const motivos = r.denuncias_motivos && typeof r.denuncias_motivos === 'object' ? r.denuncias_motivos : {};
+        const reasons = Object.entries(motivos)
+            .sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0))
+            .map(([key, n]) => `<span class="qc-reason-chip">${escapeHtml(REPORT_REASON_LABEL[key] || key)} ×${Number(n) || 0}</span>`)
+            .join('');
+        analysis = {
+            label: total ? `${meta.label} · ${total} cuenta${total !== 1 ? 's' : ''} distinta${total !== 1 ? 's' : ''}` : meta.label,
+            text:  r.resumen_denuncias || 'Reporte ocultado automáticamente por denuncias de la comunidad.',
+            extra: reasons ? `<div class="qc-reasons">${reasons}</div>` : '',
+        };
+    } else if (origin === 'autor_bloqueado') {
+        analysis = {
+            label: meta.label,
+            text:  'Este reporte se ocultó porque la administración bloqueó a su autor. Si lo apruebas vuelve a publicarse (el autor sigue bloqueado).',
+            extra: '',
+        };
+    } else {
+        analysis = { label: meta.label, text: r.motivo_ia || 'Sin análisis registrado por la IA.', extra: '' };
+    }
+
+    // Marca de revisión: la administración ya lo aprobó antes; las denuncias de antes de esa aprobación no cuentan
+    const reviewed = r.revisado_por_admin
+        ? `<div class="qc-reviewed">✔ La administración ya aprobó este reporte antes. Las denuncias anteriores a esa aprobación no cuentan para esta cuarentena.</div>`
+        : '';
+
+    const canBlock = !!r.publicado_por_uid;
 
     return `
-<div class="quarantine-card" id="qcard-${docId}" role="listitem">
+<div class="quarantine-card origen-${meta.css}" id="qcard-${docId}" role="listitem">
     <div class="qc-header">
         <div>
             <div class="qc-title">${nombre} &middot; ${especie}</div>
@@ -4930,7 +5601,7 @@ function buildQuarantineCard(r) {
                 📍 ${zona} &nbsp;·&nbsp; 🕒 ${fechaStr} &nbsp;·&nbsp; 👤 ${autor}
             </div>
         </div>
-        <span class="qc-badge-cuarentena">⏸ Cuarentena</span>
+        <span class="qc-badge-cuarentena ${meta.css}">⏸ ${escapeHtml(meta.badge)}</span>
     </div>
 
     <div class="qc-description">
@@ -4938,12 +5609,15 @@ function buildQuarantineCard(r) {
         <strong>Contacto declarado:</strong> ${contacto}
     </div>
 
-    <div class="qc-ia-analysis">
+    ${reviewed}
+
+    <div class="qc-ia-analysis ${meta.css}">
         <div class="qc-ia-label">
-            <i class="fa-solid fa-robot" aria-hidden="true"></i>
-            Análisis IA
+            <i class="fa-solid ${origin === 'denuncias' ? 'fa-flag' : origin === 'autor_bloqueado' ? 'fa-user-slash' : 'fa-robot'}" aria-hidden="true"></i>
+            ${escapeHtml(analysis.label)}
         </div>
-        <div class="qc-ia-text">${motivo}</div>
+        <div class="qc-ia-text">${escapeHtml(analysis.text)}</div>
+        ${analysis.extra}
     </div>
 
     <div class="qc-actions">
@@ -4954,6 +5628,14 @@ function buildQuarantineCard(r) {
             <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
             Aprobar
         </button>
+        ${canBlock ? `
+        <button class="qc-btn qc-btn-block"
+                onclick="blockAuthor('${docId}')"
+                id="btn-block-${docId}"
+                aria-label="Bloquear al autor del reporte de ${nombre}">
+            <i class="fa-solid fa-user-slash" aria-hidden="true"></i>
+            Bloquear Autor
+        </button>` : ''}
         <button class="qc-btn qc-btn-delete"
                 onclick="deletePost('${docId}')"
                 id="btn-delete-${docId}"
@@ -4965,17 +5647,25 @@ function buildQuarantineCard(r) {
 </div>`;
 }
 
+/* Habilita o deshabilita los tres botones de una tarjeta mientras el servidor trabaja en ella */
+function setQuarantineBusy(docId, busy) {
+    ['approve', 'block', 'delete'].forEach((kind) => {
+        const btn = document.getElementById(`btn-${kind}-${docId}`);
+        if (btn) btn.disabled = busy;
+    });
+}
+
 /* ─────────────────────────────────────────────────────────────────
    APPROVE — Cambia estado_moderacion a 'publicado'
-   Lo hace el backend (la administración se verifica con el ID token), no el navegador.
+   Lo hace el backend (la administración se verifica con el ID token), no el navegador. El servidor marca el reporte
+   como revisado por la administración y da por revisadas sus denuncias: no vuelven a ocultarlo.
 ───────────────────────────────────────────────────────────────── */
 async function approvePost(docId) {
     if (!state.isAdmin) return;
 
     const btnApprove = document.getElementById(`btn-approve-${docId}`);
-    const btnDelete  = document.getElementById(`btn-delete-${docId}`);
-    if (btnApprove) { btnApprove.disabled = true; btnApprove.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Aprobando…'; }
-    if (btnDelete)  { btnDelete.disabled  = true; }
+    setQuarantineBusy(docId, true);
+    if (btnApprove) btnApprove.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Aprobando…';
 
     try {
         await apiRescate('POST', `${reportPath(docId)}/aprobar`);
@@ -4986,8 +5676,8 @@ async function approvePost(docId) {
     } catch (err) {
         console.error('[Admin] Error al aprobar:', err);
         showToast(apiErrorMessage(err, 'aprobar el reporte'), 'error');
-        if (btnApprove) { btnApprove.disabled = false; btnApprove.innerHTML = '<i class="fa-solid fa-circle-check"></i> Aprobar'; }
-        if (btnDelete)  { btnDelete.disabled  = false; }
+        setQuarantineBusy(docId, false);
+        if (btnApprove) btnApprove.innerHTML = '<i class="fa-solid fa-circle-check"></i> Aprobar';
     }
 }
 
@@ -5003,10 +5693,9 @@ async function deletePost(docId) {
     });
     if (!ok) return;
 
-    const btnApprove = document.getElementById(`btn-approve-${docId}`);
-    const btnDelete  = document.getElementById(`btn-delete-${docId}`);
-    if (btnApprove) { btnApprove.disabled = true; }
-    if (btnDelete)  { btnDelete.disabled  = true; btnDelete.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Eliminando…'; }
+    const btnDelete = document.getElementById(`btn-delete-${docId}`);
+    setQuarantineBusy(docId, true);
+    if (btnDelete) btnDelete.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Eliminando…';
 
     try {
         await apiRescate('DELETE', reportPath(docId));
@@ -5016,36 +5705,177 @@ async function deletePost(docId) {
     } catch (err) {
         console.error('[Admin] Error al eliminar:', err);
         showToast(apiErrorMessage(err, 'eliminar el reporte'), 'error');
-        if (btnApprove) { btnApprove.disabled = false; }
-        if (btnDelete)  { btnDelete.disabled  = false; btnDelete.innerHTML = '<i class="fa-solid fa-trash-can"></i> Eliminar Definitivamente'; }
+        setQuarantineBusy(docId, false);
+        if (btnDelete) btnDelete.innerHTML = '<i class="fa-solid fa-trash-can"></i> Eliminar Definitivamente';
     }
 }
 
 function removeQuarantineCard(docId) {
+    state.quarantine.delete(docId);
     const card = document.getElementById(`qcard-${docId}`);
-    if (!card) return;
+    if (!card) { renderQuarantine(); return; }
     card.style.transition = 'opacity 0.32s ease, transform 0.32s ease';
     card.style.opacity    = '0';
     card.style.transform  = 'scale(0.94)';
     setTimeout(() => {
         card.remove();
-        // Actualiza el contador después de remover
-        const list      = document.getElementById('admin-quarantine-list');
-        const count     = document.getElementById('admin-quarantine-count');
-        const remaining = list ? list.querySelectorAll('.quarantine-card').length : 0;
-        if (count) {
-            count.textContent = remaining === 0
-                ? '✅ Sin reportes en cuarentena. La red está limpia.'
-                : `⚠️ ${remaining} reporte${remaining !== 1 ? 's' : ''} en cuarentena esperando revisión.`;
-        }
-        if (remaining === 0 && list) {
+        renderQuarantine();   // contador, desglose por origen y estado vacío al día
+    }, 340);
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   BLOQUEAR AUTOR — la administración impide que una cuenta siga publicando, editando o reportando
+   Se abre desde la tarjeta de un reporte en cuarentena. Se confirma en una ventana que pide qué hacer con sus
+   reportes: ocultarlos (a cuarentena), dejarlos como están o eliminarlos con sus fotos.
+───────────────────────────────────────────────────────────────── */
+let blockTargetDocId = null;   // reporte desde el que se abrió la ventana
+let blockSending     = false;
+let blockReturnFocus = null;
+
+function blockAuthor(docId) {
+    if (!state.isAdmin) return;
+    const r = state.quarantine.get(docId);
+    if (!r || !r.publicado_por_uid) { showToast('Este reporte no tiene un autor identificado.', 'error'); return; }
+
+    blockTargetDocId = docId;
+    document.getElementById('block-modal-sub').textContent =
+        `${r.publicado_por_nombre || 'Este autor'} ya no podrá publicar, editar ni reportar en la Red de Rescate. ` +
+        'Podrás desbloquearlo después desde "Autores bloqueados".';
+    const defaultAction = document.querySelector('input[name="block-action"][value="ocultar"]');
+    if (defaultAction) defaultAction.checked = true;
+    document.getElementById('block-motivo').value = '';
+    document.getElementById('block-send-btn').disabled = false;
+    blockReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.getElementById('block-modal').classList.add('open');
+    syncScrollLock();
+    setTimeout(() => { const first = document.querySelector('#block-modal input[name="block-action"]:checked'); if (first) first.focus(); }, 60);
+}
+
+function closeBlockModal() {
+    document.getElementById('block-modal').classList.remove('open');
+    syncScrollLock();
+    blockTargetDocId = null;
+    const back = blockReturnFocus;
+    blockReturnFocus = null;
+    if (back && document.contains(back)) back.focus();
+}
+
+async function confirmBlockAuthor() {
+    const docId = blockTargetDocId;
+    const r = docId ? state.quarantine.get(docId) : null;
+    if (!state.isAdmin || !r || blockSending) return;
+
+    const checked = document.querySelector('#block-modal input[name="block-action"]:checked');
+    const accion  = checked ? checked.value : 'ocultar';
+    const motivo  = document.getElementById('block-motivo').value.trim().slice(0, 200);
+    const sendBtn = document.getElementById('block-send-btn');
+
+    blockSending = true;
+    sendBtn.disabled = true;
+    try {
+        const data = await apiRescate('POST', '/rescate/admin/bloquear', {
+            fields: { uid: r.publicado_por_uid, nombre: r.publicado_por_nombre || '', accion, motivo },
+        });
+        closeBlockModal();
+        const n = Number(data.reportes_afectados) || 0;
+        const efecto = accion === 'ocultar'  ? ` Se ocultaron ${n} reporte${n !== 1 ? 's' : ''} suyo${n !== 1 ? 's' : ''}.`
+                     : accion === 'eliminar' ? ` Se eliminaron ${n} reporte${n !== 1 ? 's' : ''} suyo${n !== 1 ? 's' : ''}.`
+                     : '';
+        showToast(`⛔ Autor bloqueado.${efecto}${data.quedan_reportes ? ' Aún tiene más reportes: repite la acción para procesarlos.' : ''}`, 'success');
+        loadQuarantinePosts();   // sus reportes ocultados o eliminados cambian la lista
+        loadBlockedAuthors();
+    } catch (err) {
+        console.error('[Admin] Error al bloquear autor:', err);
+        showToast(apiErrorMessage(err, 'bloquear al autor'), 'error');
+    } finally {
+        blockSending = false;
+        sendBtn.disabled = false;
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   AUTORES BLOQUEADOS — vista compacta para revisar y desbloquear (hasta 200, los más recientes primero)
+───────────────────────────────────────────────────────────────── */
+const BLOCK_ACTION_TEXT = {
+    ninguna:  'sus reportes se dejaron como estaban',
+    ocultar:  'sus reportes se ocultaron',
+    eliminar: 'sus reportes se eliminaron',
+};
+
+async function loadBlockedAuthors() {
+    const list  = document.getElementById('admin-blocked-list');
+    const count = document.getElementById('admin-blocked-count');
+    const tabN  = document.getElementById('admin-tab-n-bloqueados');
+    count.textContent = 'Cargando autores bloqueados…';
+    try {
+        const data  = await apiRescate('GET', '/rescate/admin/bloqueados');
+        const items = Array.isArray(data.bloqueados) ? data.bloqueados : [];
+        state.blocked = items;
+        tabN.textContent = String(items.length);
+        if (items.length === 0) {
+            count.textContent = '✅ No hay autores bloqueados.';
             list.innerHTML = `
                 <div class="admin-empty-state">
-                    <h3>✅ Cuarentena vacía</h3>
-                    <p>Todos los reportes han sido revisados. La red de rescate está protegida.</p>
+                    <h3>✅ Sin autores bloqueados</h3>
+                    <p>Cuando bloquees a un autor desde un reporte en cuarentena, aparecerá aquí para poder desbloquearlo.</p>
                 </div>`;
+            return;
         }
-    }, 340);
+        count.textContent = `⛔ ${items.length} autor${items.length !== 1 ? 'es' : ''} bloqueado${items.length !== 1 ? 's' : ''}.`;
+        list.innerHTML = items.map(buildBlockedCard).join('');
+    } catch (err) {
+        console.error('[Admin] Error al cargar autores bloqueados:', err);
+        tabN.textContent = '!';
+        count.textContent = '❌ No pude cargar los autores bloqueados.';
+        list.innerHTML = `<div class="admin-loading-state">${escapeHtml(apiErrorMessage(err, 'cargar los autores bloqueados'))}</div>`;
+    }
+}
+
+function buildBlockedCard(b) {
+    const fecha = b.bloqueado_en
+        ? new Date(b.bloqueado_en).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })
+        : '';
+    const n     = Number(b.reportes_afectados) || 0;
+    const efecto = (BLOCK_ACTION_TEXT[b.accion] || '') + (n ? ` (${n})` : '');
+    const partes = [
+        b.motivo ? `Motivo: ${escapeHtml(b.motivo)}` : '',
+        efecto ? escapeHtml(efecto.charAt(0).toUpperCase() + efecto.slice(1)) : '',
+        fecha ? `🕒 ${escapeHtml(fecha)}` : '',
+    ].filter(Boolean);
+    return `
+<div class="blocked-card" role="listitem">
+    <div class="blocked-info">
+        <div class="blocked-name">⛔ ${escapeHtml(b.nombre || 'Autor')}</div>
+        <div class="blocked-meta">${partes.join(' · ')}</div>
+    </div>
+    <button type="button" class="qc-btn qc-btn-approve" data-uid="${escapeAttr(b.uid)}" onclick="unblockAuthor(this.dataset.uid, this)"
+            aria-label="Desbloquear a ${escapeAttr(b.nombre || 'este autor')}">
+        <i class="fa-solid fa-lock-open" aria-hidden="true"></i> Desbloquear
+    </button>
+</div>`;
+}
+
+async function unblockAuthor(uid, btn) {
+    if (!state.isAdmin || !uid) return;
+    const b = (state.blocked || []).find((x) => x.uid === uid);
+    const ok = await askConfirm({
+        icon: '🔓', title: '¿Desbloquear a este autor?',
+        message: `${(b && b.nombre) || 'El autor'} podrá volver a publicar, editar y reportar. Sus reportes que sigan en cuarentena se quedan ahí hasta que los apruebes.`,
+        confirmLabel: 'Sí, desbloquear', cancelLabel: 'Cancelar',
+    });
+    if (!ok) return;
+
+    if (btn) btn.disabled = true;
+    try {
+        await apiRescate('POST', '/rescate/admin/desbloquear', { fields: { uid } });
+        showToast('🔓 Autor desbloqueado.', 'success');
+        loadBlockedAuthors();
+    } catch (err) {
+        console.error('[Admin] Error al desbloquear autor:', err);
+        showToast(apiErrorMessage(err, 'desbloquear al autor'), 'error');
+        if (err && err.codigo === 'no_bloqueado') loadBlockedAuthors();   // ya no estaba bloqueado: la lista se pone al día
+        else if (btn) btn.disabled = false;
+    }
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -5061,10 +5891,12 @@ function showToast(message, type = 'info') {
     // Double rAF ensures the browser paints before adding the 'show' class
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
 
+    // Los avisos largos (p. ej. "tu cuenta fue bloqueada…") necesitan más tiempo de lectura que "Copiado ✓"
+    const visibleMs = Math.min(9000, Math.max(3800, 1800 + String(message).length * 55));
     setTimeout(() => {
         el.classList.remove('show');
         el.addEventListener('transitionend', () => el.remove(), { once: true });
-    }, 3800);
+    }, visibleMs);
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -5171,6 +6003,17 @@ function declineDisclaimer() {
    opción. Mientras el juramento sigue abierto, Escape no hace nada, así que
    el scroll del fondo permanece bloqueado.
 ───────────────────────────────────────────────────────────────── */
+/* Mantiene Tab / Shift+Tab dentro de una ventana abierta (el foco no se escapa al fondo) */
+function trapTabIn(container, e) {
+    const items = [...container.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (!container.contains(document.activeElement)) { e.preventDefault(); first.focus(); return; }
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
 document.addEventListener('keydown', (e) => {
     // Aviso de confirmación abierto: el foco se queda dentro de él (Tab / Shift+Tab) y Escape equivale a "Cancelar"
     if (isConfirmOpen()) {
@@ -5183,6 +6026,13 @@ document.addEventListener('keydown', (e) => {
             buttons[next].focus();
         }
         return;
+    }
+    // Ventanas de "Reportar" y "Bloquear autor": el foco se queda dentro y Escape las cierra (la ventana de acceso, si
+    // se abrió encima para pedir la cuenta de Google, tiene prioridad)
+    if (!isOathOpen() && !isAccessDialogOpen() && (isBlockOpen() || isReportOpen())) {
+        const modal = document.getElementById(isBlockOpen() ? 'block-modal' : 'report-modal');
+        if (e.key === 'Escape') { e.preventDefault(); if (isBlockOpen()) closeBlockModal(); else closeReportModal(); return; }
+        if (e.key === 'Tab')    { trapTabIn(modal.querySelector('.modal-card'), e); return; }
     }
     if (e.key !== 'Escape') return;
     if (isOathOpen()) return;
@@ -5205,6 +6055,13 @@ document.addEventListener('DOMContentLoaded', () => {
        sigue es requisito para ver, filtrar, ordenar ni contactar.
     ─────────────────────────────────────────────────────────────── */
     startFeedListener();
+
+    /* ── Despertar el servidor solo si hay intención de usarlo ───────
+       Ver el feed no necesita el servidor (se lee de Firestore directo): no se le llama. En cuanto la persona
+       toca el formulario de publicar, el servidor empieza a despertar mientras escribe.
+    ─────────────────────────────────────────────────────────────── */
+    const creatorPanel = document.getElementById('creator-panel');
+    if (creatorPanel) creatorPanel.addEventListener('focusin', () => { warmServer(); }, { once: true });
 
     /* ── Sesión de Google (opcional) ──────────────────────────────
        Firebase restaura de forma asíncrona la misma sesión del chat. Con ella
