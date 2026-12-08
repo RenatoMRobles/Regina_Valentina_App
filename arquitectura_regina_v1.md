@@ -34,8 +34,8 @@
 
 | Tema | Antes | Ahora |
 |------|-------|-------|
-| Subir una foto | El navegador mandaba el original (varios MB) y la pantalla decía «Subiendo foto… 0 %» mientras en realidad esperaba un **arranque en frío** de Cloud Run (a veces dos seguidos, ~30 s cada uno: el contenedor se levantaba una vez para el preflight de CORS y otra para la petición real) | La foto se **aligera en el navegador** (Canvas: lado mayor ≤ 1200 px, JPEG 0.86; una de 4.9 MB queda en ~180 KB en medio segundo), el navegador **despierta el servidor** con `GET /precalentar` mientras la persona escribe y la barra cuenta **etapas honestas** (§6.3, §6.9). La foto se guarda en Storage con caché inmutable de 1 año y las tarjetas la cargan con `loading="lazy"` |
-| Moderación de la foto | Solo se revisaba el texto (Claude Haiku) | **Una sola llamada multimodal** a `gemini-2.5-flash` con texto + foto, en paralelo con Haiku: la foto debe ser apta para todo público **y** coherente con un reporte de mascota; si no, cuarentena con la explicación en el campo de análisis IA (§6.3) |
+| Subir una foto | El navegador mandaba el original (varios MB) y la pantalla decía «Subiendo foto… 0 %» mientras en realidad esperaba un **arranque en frío** de Cloud Run (a veces dos seguidos, ~30 s cada uno: el contenedor se levantaba una vez para el preflight de CORS y otra para la petición real) | La foto se **aligera en el navegador** (Canvas: lado mayor ≤ 1200 px, JPEG 0.86; una de 4.9 MB queda en ~180 KB en medio segundo), el navegador **despierta el servidor** con `GET /precalentar` mientras la persona escribe y la barra cuenta **etapas honestas** (§6.3, §6.9). El despertador carga Firebase, Claude y Gemini **a la vez** (el `GET /precalentar` en frío bajó de 34.7 s a 14.5 s, medido en producción). La foto se guarda en Storage con caché inmutable de 1 año y las tarjetas la cargan con `loading="lazy"` |
+| Moderación de la foto | Solo se revisaba el texto (Claude Haiku) | **Una sola llamada multimodal** a `gemini-2.5-flash` con texto + foto, en paralelo con Haiku: la foto debe ser apta para todo público **y** coherente con un reporte de mascota (la coherencia es de **categoría**, no de detalle: una foto de otro color o sin el collar del texto sí pasa; un meme, un anuncio o un animal de otra especie no); si no, cuarentena con la explicación en el campo de análisis IA (§6.3, §6.9) |
 | Reportar contenido | No existía | **Denuncias de la comunidad**: cualquier cuenta de Google reporta un reporte ajeno (una vez por cuenta); con **5 cuentas distintas** el reporte pasa solo a cuarentena (§6.8) |
 | Autores abusivos | Solo se podía borrar el reporte | **Bloqueo de autores** por la administración (por uid), con la opción de ocultar o eliminar sus reportes; un autor bloqueado no puede publicar, editar ni reportar (§6.8) |
 | Panel de auditoría | Una lista de cuarentena | Pestañas **En cuarentena** (origen IA / denuncias / autor bloqueado, contadores y motivos) y **Autores bloqueados**; botones Aprobar, Bloquear Autor y Eliminar Definitivamente (§6.6) |
@@ -313,7 +313,7 @@ Firestore y Firebase Auth **no llevan variable**: usan las credenciales de la cu
 | Ruta | Método | Quién puede llamarla |
 |------|--------|----------------------|
 | `/` | GET | Pública (indicador de que el servicio está en línea) |
-| `/precalentar` | GET | Pública y **simple** (sin cabeceras especiales: no provoca preflight de CORS). Despierta la instancia y carga los SDK; no toca Firestore, Storage ni ninguna IA. Tope por IP |
+| `/precalentar` | GET | Pública y **simple** (sin cabeceras especiales: no provoca preflight de CORS). Despierta la instancia y carga los SDK (Firebase, Claude y Gemini a la vez; responde `{ok, listo, pasos_ms, ms}`); no toca Firestore, Storage ni ninguna IA. Tope por IP |
 | `/registro_google` | POST | Sesión |
 | `/chat` | POST | Sesión |
 | `/guardar_resumen` | POST | Sesión |
@@ -532,7 +532,8 @@ Usuario llena el formulario (nombre, especie, estado, alcaldía, descripción, c
         │     · sin foto → Claude Haiku 4.5 revisa nombre, especie, descripción y contacto
         │     · con foto → Haiku (texto) y UNA llamada multimodal a gemini-2.5-flash (texto + foto) corren en paralelo;
         │       el reporte se publica solo si pasan las dos: el texto cumple las normas, la foto es apta para todo
-        │       público Y es coherente con un reporte genuino de mascota perdida o encontrada
+        │       público Y es coherente con un reporte genuino de mascota perdida o encontrada (la coherencia es de
+        │       CATEGORÍA, no de detalle: ver «Criterio de coherencia» en §6.9)
         │     aprueba → `estado_moderacion = 'publicado'` · rechaza → `'cuarentena'`, con `origen_cuarentena = 'ia'` y la
         │     explicación en `motivo_ia`, que el panel de auditoría muestra («Texto: …», «Foto no apta para todo público: …»,
         │     «Foto incoherente con un reporte de mascota: …»)
@@ -650,6 +651,21 @@ Un autor bloqueado **no puede publicar, editar ni reportar** (403 `cuenta_bloque
 - **Revisión y subida a la vez** en el servidor (`revisar_y_guardar_foto`): la espera es la de la más lenta.
 - **Caché:** las fotos se guardan con `Cache-Control: public, max-age=31536000, immutable` (cada foto tiene un nombre único) y las tarjetas del feed usan `loading="lazy" decoding="async"`.
 - **gunicorn con 8 hilos** (§7.3): una moderación lenta o una subida ya no deja en cola a los demás (ni al propio `/precalentar`).
+- **El despertador carga los SDK a la vez** (`/precalentar`): Firebase, Claude y Gemini no dependen entre sí, así que se cargan en paralelo (un candado por SDK; el de Firebase sigue siendo `_init_lock`) y el arranque dura lo que el más lento, no la suma. La respuesta (`pasos_ms`) y el registro (`[PRECALENTAR] listo en … ms (por paso: …)`) dicen cuánto tardó cada paso.
+
+**Medido en producción** (Cloud Run con `min-instances=0`, instancia dormida o recién creada):
+
+| | Antes (3.ª ronda, revisión `00031`: SDK uno tras otro) | Después (revisión `00032`: SDK a la vez) |
+|---|---|---|
+| `GET /precalentar` en frío | 34.7 s (el contenedor ya escuchaba a los 1.7 s; el resto era cargar los SDK) | **14.5 s** (Firebase 3.8 s · Gemini 4.2 s · Claude 13.4 s en paralelo) |
+| Publicar un reporte con foto de ~37 KB, clic → publicado, servidor dormido y sin tiempo de espera previo | 37.2 s (35.9 s de arranque + 1.9 s de envío y revisión con IA), medido en Chrome | **≈ 16 s** = 14.5 s de arranque + 1.3–1.9 s de envío, las dos partes medidas en la `00032` (la medición completa en Chrome con el servidor dormido quedó pendiente: una visita externa mantuvo viva la instancia; repítela con `run_prod_ui.js` tras una noche sin tráfico) |
+| Con el servidor despierto, clic → publicado | 1.4 s | **1.0–1.6 s**, medido en Chrome |
+
+Lo que queda del arranque en frío es, sobre todo, `import anthropic` (~13 s en un contenedor frío de 1 vCPU, por los modelos de pydantic del SDK). Es el siguiente candidato si se quiere bajar más: llamar a la API de mensajes con `httpx` en la moderación del texto, o esperar a una versión del SDK con importación más ligera. En la práctica el arranque ocurre mientras la persona escribe (el despertador se dispara en cuanto elige la foto o toca un campo), de modo que solo lo siente quien toca «Publicar» al instante.
+
+**Cómo medirlo:** `node tests/e2e/run_prod_ui.js` tras ≥ 15 min sin tráfico (§7.6): reporta el desglose despertar / enviar y las etapas que mostró la barra.
+
+**Criterio de coherencia de la foto (lección de producción).** La IA multimodal decide `imagen_coherente`. Con la redacción original («muestra al animal reportado») la primera prueba contra la IA real mandó a cuarentena un reporte genuino porque la foto no tenía el «listón azul» de la descripción: en una red de mascotas perdidas las fotos suelen ser de antes de que se perdieran, así que comparar detalles es un falso positivo seguro. El criterio actual comprueba solo la **categoría**: la foto debe mostrar un animal de la especie declarada (o un cartel, collar o el lugar) y **no** compara color, pelaje, collares ni ropa con el texto. Sigue rechazando anuncios, memes, capturas, personas sin animal, paisajes y otra especie (texto «perro» con foto de un gato). Validado contra Gemini real: 7 casos × 4 repeticiones = 28/28 (el criterio anterior acertaba 12 de 18 en una muestra comparable). La prueba `tests/run_backend_tests.py` vigila que la instrucción conserve esa regla, y el humo de producción publica a propósito un reporte cuyo texto no coincide con la foto.
 
 ---
 

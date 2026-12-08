@@ -47,7 +47,7 @@ y `REGINA_API` (URL del servicio para `run_prod_smoke.js`; por omisión la ofici
 
 Se corren **después** de que GitHub Actions termine el despliegue, en este orden (`python tests/run_all.py --prod` las encadena):
 
-1. `node tests/e2e/run_prod_ui.js` — **primero y con el servicio dormido** (≥ 15 min sin tráfico; `min-instances=0`): mide el peor caso, el arranque en frío. Su reporte dice si la barra tuvo que decir «Despertando el servidor…» y cuántos segundos pasaron desde el clic hasta ver el reporte publicado.
+1. `node tests/e2e/run_prod_ui.js` — **primero y con el servicio dormido** (≥ 15 min sin tráfico; `min-instances=0`): mide el peor caso, el arranque en frío. Su reporte dice si la barra tuvo que decir «Despertando el servidor…» y cuántos segundos pasaron desde el clic hasta ver el reporte publicado. Cloud Run no garantiza apagar la instancia a los 15 minutos (una visita externa la mantiene viva): si el reporte dice «no: respondió enseguida», midió el camino con el servidor despierto; repítelo más tarde (por ejemplo, tras una noche sin tráfico) para medir el arranque en frío.
 2. `node tests/e2e/run_prod_smoke.js` — el humo completo de la API.
 
 Entre las dos crean unas 12 cuentas desechables y unos pocos reportes que se ven en el feed público durante algunos segundos, hacen **pocas llamadas reales de IA** (centavos) y lo borran todo al final, verificando que no quede nada y que los reportes reales sigan intactos. Si el servicio estaba dormido, la primera petición incluye el arranque en frío: el reporte lo muestra.
