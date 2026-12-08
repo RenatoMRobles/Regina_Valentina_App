@@ -40,8 +40,8 @@ y `REGINA_API` (URL del servicio para `run_prod_smoke.js`; por omisión la ofici
 - **Nada real se modifica:** los reportes reales (p. ej. «Miaurranito») se leen antes y después; las pruebas comprueban que su `updateTime` no cambió.
 - **Todo lo que se crea se borra:** reportes, fotos, denuncias, bloqueos, documentos de cuenta y usuarios de Auth, y la limpieza se **verifica** (cuenta de restos = 0).
 - **Sin secretos:** no se lee `backend/.env`; las pruebas fijan llaves falsas en el entorno del proceso y nunca imprimen tokens.
-- **Archivos generados fuera del repositorio:** imágenes de prueba, capturas y registros van a `%TEMP%/regina_tests/` (en Linux/macOS, el directorio temporal del sistema).
-- La **foto real de un gato** para la IA se descarga una sola vez de Wikimedia Commons (`Cat November 2010-1a.jpg`, CC BY-SA 3.0, Alvesgaspar) a esa carpeta temporal: es solo entrada de prueba y no se redistribuye.
+- **Archivos generados:** imágenes de prueba, capturas y registros van a `tests/_salida/`, una carpeta que git ignora (no hay binarios en el repositorio y las pruebas no escriben fuera de él).
+- La **foto real de un gato** para la IA se descarga una sola vez de Wikimedia Commons (`Cat November 2010-1a.jpg`, CC BY-SA 3.0, Alvesgaspar) a esa carpeta: es solo entrada de prueba y no se redistribuye.
 
 ## Las pruebas de producción
 
@@ -55,5 +55,5 @@ Entre las dos crean unas 12 cuentas desechables y unos pocos reportes que se ven
 ## Si algo falla
 
 - La salida marca cada verificación como `OK` o `FALLA` y, en las fallas, imprime el detalle.
-- El E2E guarda capturas en `%TEMP%/regina_tests/shot_*.png` y el registro del backend de prueba en `%TEMP%/regina_tests/backend_shim.log`.
+- El E2E guarda capturas en `tests/_salida/shot_*.png` y el registro del backend de prueba en `tests/_salida/backend_shim.log`.
 - Si una corrida se interrumpe a la mitad, las colecciones `zz_test_*` y los usuarios `zz-test-*@example.com` se pueden borrar a mano; la siguiente corrida usa un sufijo nuevo y no choca con ellos.

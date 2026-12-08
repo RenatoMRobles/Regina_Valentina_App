@@ -13,14 +13,13 @@
 // regina-valentina-app. Nunca imprime tokens ni secretos. Los reportes de prueba se ven en el feed público unos segundos.
 const crypto = require('crypto');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const lib = require('./lib');
 
 const API = process.env.REGINA_API || 'https://regina-valentina-938250627989.us-central1.run.app';
 const ORIGIN = 'https://reginavalentina.com';
 const PROJECT = lib.PROJECT;
-const FIX = path.join(os.tmpdir(), 'regina_tests', 'fixtures');
+const FIX = path.join(lib.SALIDA, 'fixtures');
 const sleep = lib.sleep;
 const CAMPOS17 = ['activo', 'aprobado', 'contacto', 'descripcion', 'especie', 'estado', 'estado_moderacion', 'fecha', 'fecha_iso', 'foto_url', 'id', 'moderado', 'motivo_ia', 'nombre_mascota', 'publicado_por_nombre', 'publicado_por_uid', 'zona'];
 

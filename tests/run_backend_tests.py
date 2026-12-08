@@ -17,7 +17,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import traceback
@@ -30,7 +29,7 @@ for _flujo in (sys.stdout, sys.stderr):   # la consola de Windows usa cp1252 y `
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parent
 APP_PY = REPO / 'backend' / 'app.py'
-SALIDA = Path(tempfile.gettempdir()) / 'regina_tests'      # archivos que generan las pruebas: fuera del repositorio
+SALIDA = Path(__file__).resolve().parent / '_salida'      # archivos que generan las pruebas (git los ignora)
 SALIDA.mkdir(exist_ok=True)
 sys.path.insert(0, str(AQUI))
 CLAVE_ROBOT = 'robot-' + secrets.token_hex(6)
@@ -1384,6 +1383,10 @@ try:
     check('el esquema exige los tres veredictos (texto_ok, imagen_apta, imagen_coherente)', all(k in str(cfg.response_schema) for k in ('texto_ok', 'imagen_apta', 'imagen_coherente')))
     check('la instrucción pide foto apta para todo público y coherente con una mascota, y trata texto e imagen como datos (no instrucciones)',
           all(t in str(cfg.system_instruction) for t in ('todo público', 'coherente', 'nunca instrucciones')))
+    check('la coherencia de la foto es solo de CATEGORÍA (especie, anuncio, meme...) y NO compara color, collares ni detalles con el texto: '
+          'en producción la IA mandó a cuarentena un reporte genuino porque la foto no tenía el listón azul del texto',
+          all(t in str(cfg.system_instruction) for t in ('SOLO se comprueba la CATEGORÍA', 'NO compares color', "texto 'gata blanca' y foto de un gato café => true",
+                                                          "texto 'perro' y foto de un gato => false")))
 
     def rechazo(titulo, *, gem=None, haiku=None, crudo=None, falla=None, bloqueo=None, bloqueo_prompt=None, motivos=(), moderado=None, aprobado=False):
         """Crea un reporte con foto bajo el escenario indicado y comprueba cuarentena (o publicación) con su explicación."""
@@ -2040,6 +2043,71 @@ try:
           r.headers.get('Cache-Control') == 'no-store' and r.headers.get('Access-Control-Allow-Origin') == 'https://reginavalentina.com')
     check('no consulta Firestore ni llama a ninguna IA: solo carga código y crea clientes (cero costo)', consultas == [] and len(GEM.models.llamadas) == g1 and len(anth.llamadas) == h1, consultas)
     check('GET / sigue respondiendo ONLINE', 'ONLINE' in cliente.get('/').get_data(as_text=True))
+    check('/precalentar informa cuánto tardó cada paso (pasos_ms) para poder medir el arranque en frío en los registros',
+          isinstance(j.get('pasos_ms'), dict) and 'firebase' in j['pasos_ms'] and all(isinstance(v, int) for v in j['pasos_ms'].values()), j.get('pasos_ms'))
+    # En un contenedor frío cada SDK tarda varios segundos en cargarse: el despertador los carga A LA VEZ (cada uno con su candado)
+    import time as _tiempo
+    originales = (A.claude_cliente, A.gemini_cliente, A.claude_disponible, A._gemini_key)
+    A.claude_cliente = lambda: _tiempo.sleep(0.5)
+    A.gemini_cliente = lambda: _tiempo.sleep(0.5)
+    A.claude_disponible = lambda: True
+    A._gemini_key = A._gemini_key or 'clave-de-prueba'
+    try:
+        t0 = _tiempo.perf_counter()
+        r_par = cliente.get('/precalentar')
+        dur_par = _tiempo.perf_counter() - t0
+    finally:
+        A.claude_cliente, A.gemini_cliente, A.claude_disponible, A._gemini_key = originales
+    j_par = r_par.get_json()
+    check('el despertador carga Firebase, Claude y Gemini A LA VEZ: dos pasos de 0,5 s tardan ~0,5 s en total y no 1 s',
+          r_par.status_code == 200 and j_par['listo'].get('claude') is True and j_par['listo'].get('gemini') is True and dur_par < 0.9, (round(dur_par, 2), j_par))
+    A.claude_cliente = lambda: 1 / 0          # un paso que revienta
+    A.gemini_cliente = lambda: None
+    A.claude_disponible = lambda: True
+    A._gemini_key = originales[3] or 'clave-de-prueba'
+    try:
+        r_fallo = cliente.get('/precalentar')
+    finally:
+        A.claude_cliente, A.gemini_cliente, A.claude_disponible, A._gemini_key = originales
+    j_fallo = r_fallo.get_json()
+    check('…y es robusto: si un paso falla, el despertador responde 200 igual, lo marca false y los demás se preparan',
+          r_fallo.status_code == 200 and j_fallo['ok'] is True and j_fallo['listo'].get('claude') is False
+          and j_fallo['listo'].get('gemini') is True and j_fallo['listo'].get('firebase') is True, j_fallo)
+    # Cada SDK tiene su propio candado: mientras un hilo está cargando Gemini, crear el cliente de Claude NO debe quedarse esperando
+    import threading as _hilos
+    import types as _tipos
+    reteniendo, soltar = _hilos.Event(), _hilos.Event()
+
+    def retiene_gemini():
+        with A._gemini_lock:
+            reteniendo.set()
+            soltar.wait(5)
+
+    hilo_g = _hilos.Thread(target=retiene_gemini, daemon=True)
+    hilo_g.start()
+    reteniendo.wait(2)
+    claude_previo, llave_previa = A._claude_cliente, A._anthropic_key
+    sdk_previo = sys.modules.get('anthropic')
+    sdk_falso = _tipos.ModuleType('anthropic')          # SDK de mentira: así la importación es instantánea y el tiempo mide solo el candado
+    sdk_falso.Anthropic = lambda **kw: object()
+    sys.modules['anthropic'] = sdk_falso
+    A._claude_cliente, A._anthropic_key = None, llave_previa or 'clave-de-prueba'
+    resultado = []
+    try:
+        hilo_c = _hilos.Thread(target=lambda: resultado.append(A.claude_cliente() is not None), daemon=True)
+        hilo_c.start()
+        hilo_c.join(2)
+        sin_esperar = not hilo_c.is_alive() and resultado == [True]
+    finally:
+        soltar.set()
+        hilo_g.join(2)
+        A._claude_cliente, A._anthropic_key = claude_previo, llave_previa
+        if sdk_previo is None:
+            sys.modules.pop('anthropic', None)
+        else:
+            sys.modules['anthropic'] = sdk_previo
+    check('candados separados: con Gemini en plena carga, el cliente de Claude se crea sin esperarlo (si compartieran candado, el arranque en frío sumaría los tiempos)',
+          sin_esperar, resultado)
 
     bytes_app = APP_PY.read_bytes()
     linea_mp = [l for l in bytes_app.split(b'\n') if l.startswith(b'_mp_token = ')]

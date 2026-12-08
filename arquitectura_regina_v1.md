@@ -112,7 +112,8 @@ Regina_Valentina_App/
 │   ├── run_backend_tests.py         ← Batería del backend (~570 verificaciones) contra Firestore real, en colecciones aisladas
 │   ├── test_rules.py                ← Reglas de Firestore y de Storage (81 casos, solo evalúa)
 │   ├── check_js.js · run_all.py · testlib.py · requirements.txt
-│   └── e2e/                         ← Chrome real (puppeteer-core): run_rescate.js, run_prod_smoke.js (producción), lib.js
+│   ├── e2e/                         ← Chrome real (puppeteer-core): run_rescate.js, run_prod_ui.js + run_prod_smoke.js (producción), lib.js
+│   └── _salida/                     ← (git la ignora) imágenes de prueba, capturas y registros: las pruebas no escriben fuera del repositorio
 │
 ├── firebase.json                    ← Hosting (rewrite SPA, COOP, caché) + referencia a reglas de Firestore y Storage
 ├── firestore.rules                  ← Reglas de seguridad de Cloud Firestore (NO las despliega el CI)
@@ -1065,7 +1066,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 7. **Lista de administración** en cuatro sitios (§6.4): `ADMIN_EMAILS` (rescate.html), `esAdmin()` (firestore.rules) y, en el backend, `DIRECTOR_EMAIL` + `RESCATE_ADMINS` + `is_admin`. Mantenlos sincronizados.
 8. **Cuenta de servicio:** el servicio corre con `regina-valentina-sa`. Un despliegue manual debe pasar `--service-account=regina-valentina-sa@academia-robles-cloudrun.iam.gserviceaccount.com` y no cambiar `--min-instances`; y un recurso nuevo que necesite el backend exige concederle el rol a esa cuenta (§7.5).
 9. **Secretos con BOM:** `GOOGLE_TTS_API_KEY` ya tiene una versión limpia (la 4; la 3, con BOM, está deshabilitada); si guardas un secreto desde Windows, revisa que no empiece con BOM (bytes EF BB BF) antes de confiar en él. La limpieza en el código se queda.
-10. **Antes de publicar un cambio:** corre `python tests/run_all.py` (y `--e2e` si tocaste `rescate.html`); después de que los dos workflows terminen en verde, `node tests/e2e/run_prod_smoke.js` (§7.6). Los reportes reales (p. ej. «Miaurranito») no se tocan ni en pruebas.
+10. **Antes de publicar un cambio:** corre `python tests/run_all.py` (y `--e2e` si tocaste `rescate.html`); después de que los dos workflows terminen en verde, `node tests/e2e/run_prod_ui.js` (con el servicio dormido: mide el arranque en frío) y luego `node tests/e2e/run_prod_smoke.js` (§7.6). Los reportes reales (p. ej. «Miaurranito») no se tocan ni en pruebas.
 11. **FinOps:** no quites el límite de frecuencia, los topes de tokens ni los tiempos de espera de las llamadas a IA (§4.5); toda llamada nueva a un modelo debe nacer con su `max_tokens` y su `timeout`. Sin bucles ni tareas en segundo plano. Vigila también la consola de Anthropic: su factura no pasa por Google Cloud.
 12. **Fotos de la Red:** conserva el aligerado en el navegador, `/precalentar` y la caché inmutable (§6.9); una foto que la IA no pudo revisar nunca se publica.
 

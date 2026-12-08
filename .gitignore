@@ -40,3 +40,6 @@ firebase-debug.log
 # IDE
 .vscode/
 .idea/
+
+# Salida de las pruebas (capturas, imágenes generadas, registros): se regenera sola
+tests/_salida/

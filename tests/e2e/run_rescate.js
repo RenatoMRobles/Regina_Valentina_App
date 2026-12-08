@@ -4,7 +4,6 @@
 // "Miaurranito") sigan exactamente igual (mismo updateTime).  Uso: node tests/e2e/run_rescate.js  (ver tests/README.md)
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
 const lib = require('./lib');
 const { sleep } = lib;
 
@@ -21,8 +20,8 @@ const UA = {
 };
 const FIELDS_REAL = ['activo', 'aprobado', 'contacto', 'descripcion', 'especie', 'estado', 'estado_moderacion', 'fecha', 'fecha_iso', 'foto_url',
                      'id', 'moderado', 'motivo_ia', 'nombre_mascota', 'publicado_por_nombre', 'publicado_por_uid', 'zona'];
-const FIX = path.join(os.tmpdir(), 'regina_tests', 'fixtures');   // se generan al empezar: no hay binarios en el repositorio
-const OUT = path.join(os.tmpdir(), 'regina_tests');
+const FIX = path.join(lib.SALIDA, 'fixtures');   // se generan al empezar: no hay binarios en el repositorio
+const OUT = lib.SALIDA;
 fs.mkdirSync(OUT, { recursive: true });
 const shot = (n) => path.join(OUT, `shot_${n}.png`);
 
@@ -156,7 +155,7 @@ const shot = (n) => path.join(OUT, `shot_${n}.png`);
     try {
         // ────────────────────────────────────────────────────────────
         t.section('Preparación: fotos de prueba, usuarios desechables, semillas y backend real');
-        await lib.ensureFixtures(browser, FIX);   // imágenes de prueba (en la carpeta temporal, no en el repositorio)
+        await lib.ensureFixtures(browser, FIX);   // imágenes de prueba (en tests/_salida/, que git ignora)
         const F = (n) => path.join(FIX, n);
         const MB = 1024 * 1024;
         t.check(`fotos "de celular" de prueba: grande.jpg 4000×3000 (${(fs.statSync(F('grande.jpg')).size / MB).toFixed(1)} MB), gigante.png 2400×1800 (${(fs.statSync(F('gigante.png')).size / MB).toFixed(1)} MB, más que el tope de 8 MB del servidor) y transparente.png`,

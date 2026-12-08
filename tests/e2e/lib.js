@@ -16,6 +16,7 @@ const puppeteer = require('puppeteer-core');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const ROOT = path.join(REPO, 'frontend');
+const SALIDA = path.join(REPO, 'tests', '_salida');   // capturas, imágenes generadas y registros de las pruebas: dentro del repositorio y fuera de git (.gitignore)
 const PROJECT = 'regina-valentina-app';
 const API_KEY = 'AIzaSyBLFAnOOc51GdRHoCMUyUO_SmuR8Vnen24';   // clave web pública (la misma del frontend)
 const BUCKET = 'regina-valentina-app.firebasestorage.app';
@@ -240,7 +241,7 @@ function objectOfUrl(url) {
 
 /** Arranca el backend real (backend/app.py) en 127.0.0.1:5000 con Firestore/Storage/Auth reales y las IA simuladas. */
 async function startBackend(extraEnv = {}) {
-    const logPath = path.join(require('os').tmpdir(), 'regina_tests', 'backend_shim.log');
+    const logPath = path.join(SALIDA, 'backend_shim.log');
     fs.mkdirSync(path.dirname(logPath), { recursive: true });
     const logFd = fs.openSync(logPath, 'w');
     const child = spawn(PY, ['-I', '-X', 'utf8', SHIM], { env: { ...process.env, ...extraEnv }, stdio: ['ignore', logFd, logFd] });
@@ -323,7 +324,7 @@ async function publicFeedIds() {
 async function listIds(adminToken, col) {
     const out = []; let pageToken = '';
     do {
-        const r = await lib.fsRequest('GET', `/${col}?pageSize=300${pageToken ? `&pageToken=${pageToken}` : ''}`, null, adminToken);
+        const r = await fsRequest('GET', `/${col}?pageSize=300${pageToken ? `&pageToken=${pageToken}` : ''}`, null, adminToken);
         (r.documents || []).forEach(d => out.push(d.name.split('/').pop()));
         pageToken = r.nextPageToken || '';
     } while (pageToken);
@@ -465,6 +466,6 @@ async function ensureRealPhotos(browser, dir) {
 }
 
 module.exports = { startServer, gcloudToken, createReport, deleteReport, listReportIds, createThrowawayUser, deleteThrowawayUser,
-                   launch, makeReporter, sleep, PROJECT, REPO, ROOT, BUCKET, markEmailVerified, getReport, listReportsFull,
+                   launch, makeReporter, sleep, PROJECT, REPO, ROOT, SALIDA, BUCKET, markEmailVerified, getReport, listReportsFull,
                    listObjects, objectInfo, deleteObject, objectOfUrl, startBackend, stopBackend, wipeTestCollection, fsRequest, fromFs,
                    ensureFixtures, ensureRealPhotos, plainDoc, fsDoc, fsAnon, publicFeedIds, listIds, adminIdentity, createGoogleUser, deleteGoogleUser };
