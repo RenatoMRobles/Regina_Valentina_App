@@ -2,7 +2,7 @@
 
 > **Destinado a:** Vera, Elena y cualquier IA futura que tome el relevo de este ecosistema.
 > **Propósito:** Mapa técnico completo del sistema. Léelo de principio a fin antes de tocar una sola línea de código.
-> **Versión del documento:** V2026 — Diciembre 2026. Mesa Redonda V2026 (tres rondas): persistencia permanente en Firestore, sesión verificada con `verify_id_token`, Red de Rescate pública con CRUD de reportes en el servidor, `google-genai`, webhook idempotente y firmado, cuenta de servicio dedicada, fotos aligeradas en el navegador, moderación multimodal de texto y foto, denuncias de la comunidad, bloqueo de autores, controles de costo (FinOps) y pruebas versionadas en `tests/`. Sustituye al plano V1266 (Mayo 2026), que describía SQLite.
+> **Versión del documento:** V2026 — Diciembre 2026. Mesa Redonda V2026 (cinco rondas): persistencia permanente en Firestore, sesión verificada con `verify_id_token`, Red de Rescate pública con CRUD de reportes en el servidor, `google-genai`, webhook idempotente y firmado, cuenta de servicio dedicada, fotos aligeradas en el navegador, moderación multimodal de texto y foto, denuncias de la comunidad, bloqueo de autores, controles de costo (FinOps) y pruebas versionadas en `tests/`. Sustituye al plano V1266 (Mayo 2026), que describía SQLite.
 > **Generado por:** Claude Sonnet 5.5 (sobre el plano original de Claude Sonnet 4.6)
 
 ### Qué cambió respecto al plano V1266
@@ -60,6 +60,16 @@
 | Límite de frecuencia | Al llenarse vaciaba todos los contadores; cada IPv6 contaba aparte | Suelta solo el 10 % más antiguo; las IPv6 cuentan por bloque /64 (§4.5) |
 | Otros | `/moderate` con un cuerpo JSON que no era un objeto daba 500; dos teléfonos en el contacto fabricaban un número de WhatsApp falso | 200 sin gastar IA; el WhatsApp usa el primer número del texto |
 | Pruebas: credenciales y limpieza | Las pruebas pedían UN token de `gcloud` al arrancar; una corrida que cruzaba su caducidad recibía 401, no podía limpiar y dejó **24 reportes de prueba visibles en el feed público** mientras el resumen decía «290/290» | Credenciales que se renuevan solas (Python y Node) y un fallo de limpieza o de su verificación cuenta como **falla** (§7.6). Los reportes de prueba se borraron al detectarlo |
+
+### Qué cambió en la quinta ronda (2026-12-09: cierre final — firma del webhook, concurrencia, cota del feed, IAM y FinOps)
+
+| Tema | Antes | Ahora |
+|------|-------|-------|
+| Firma del webhook de Mercado Pago | El código la validaba, pero la clave **no estaba cargada**: todo aviso se aceptaba sin comprobar la firma | El secreto `MP_WEBHOOK_SECRET` (Secret Manager; su versión más reciente se verificó limpia: sin BOM, sin saltos de línea ni espacios) está **montado como `MERCADOPAGO_WEBHOOK_SECRET`** en la revisión `regina-valentina-00034-nxg`; `regina-valentina-sa` lo lee con `secretAccessor` **solo sobre ese secreto**. `MERCADOPAGO_WEBHOOK_ESTRICTO` **sigue sin activarse**. Comprobado en producción: firma incorrecta → 401 y aviso sin firma → 200 (§9.2) |
+| Concurrencia de Cloud Run | 80 peticiones por instancia contra 8 hilos de gunicorn | **10** por instancia; `maxScale 5`, `min-instances` 0 y la cuenta dedicada quedaron intactos (§7.3) |
+| Lectura de `red_rescate` en las reglas | `allow get, list` sin tope: una consulta podía pedir la colección entera | `get` y `list` **separados**; `list` exige `request.query.limit <= 150` (el feed pide 120 y el panel de auditoría 100). Reglas desplegadas a mano; la prueba de reglas pasó de 81 a **102 casos** (§6.4) |
+| `robles-gateway-sa` | Conservaba `roles/datastore.user` en `regina-valentina-app`, un residuo del día del traslado a Firestore | Ese rol se **retiró** (ningún servicio de `academia-robles-cloudrun` menciona ese proyecto); conserva sus roles en `academia-robles-cloudrun` (§7.5) |
+| Presupuesto FinOps de `academia-robles-cloudrun` | `FinOps_Academia_2500MXN`: 2 500 MXN | **`FinOps_Academia_500MXN`**: 500 MXN, con los mismos umbrales (50, 80 y 100 %), el mismo alcance y los mismos avisos por correo (§4.5) |
 
 ---
 
@@ -126,7 +136,7 @@ Regina_Valentina_App/
 │
 ├── tests/                           ← Pruebas versionadas (ver tests/README.md y §7.6): `python tests/run_all.py`
 │   ├── run_backend_tests.py         ← Batería del backend (683 verificaciones) contra Firestore real, en colecciones aisladas
-│   ├── test_rules.py                ← Reglas de Firestore y de Storage (81 casos, solo evalúa)
+│   ├── test_rules.py                ← Reglas de Firestore y de Storage (102 casos, solo evalúa)
 │   ├── check_js.js · check_python_imagen.py (Python 3.11 de la imagen) · run_all.py · testlib.py · requirements.txt
 │   ├── e2e/                         ← Chrome real (puppeteer-core): run_rescate.js, run_prod_ui.js + run_prod_smoke.js (producción), lib.js
 │   └── _salida/                     ← (git la ignora) imágenes de prueba, capturas y registros: las pruebas no escriben fuera del repositorio
@@ -307,9 +317,12 @@ AUTOPILOTO_KEY            → OPCIONAL. Clave para que un programador externo de
 SECRET_KEY                → Reservada (secreto JWT_SECRET): hoy ninguna ruta la lee (el servicio la tiene configurada)
 RESCATE_ADMINS            → OPCIONAL. Correos (separados por comas) de administradores de la Red de Rescate
                             ADEMÁS del Director; su correo debe estar VERIFICADO (ver §6.3 y §6.4).
-MERCADOPAGO_WEBHOOK_SECRET   → OPCIONAL. «Clave secreta» de Webhooks en Mercado Pago (Tus integraciones → Webhooks →
+MERCADOPAGO_WEBHOOK_SECRET   → «Clave secreta» de Webhooks en Mercado Pago (Tus integraciones → Webhooks →
                             Configurar notificaciones). Con ella el webhook valida la cabecera x-signature de cada
-                            aviso (HMAC-SHA256). Sin ella el webhook funciona como siempre. Alta paso a paso en §9.2.
+                            aviso (HMAC-SHA256). Para el código es OPCIONAL (sin ella el webhook funciona como
+                            siempre); EN PRODUCCIÓN YA ESTÁ MONTADA desde el 2026-12-09, tomada del secreto
+                            `MP_WEBHOOK_SECRET` de Secret Manager (el nombre del secreto y el de la variable no
+                            coinciden). Se limpia de BOM y espacios como los demás. Detalle y reversa en §9.2.
 MERCADOPAGO_WEBHOOK_ESTRICTO → OPCIONAL. Con "1" se rechaza (401) todo aviso SIN firma. Actívalo solo cuando todas
                             las notificaciones de tu cuenta ya traigan x-signature.
 ```
@@ -396,12 +409,14 @@ Cada llamada a Claude, Gemini o Google TTS cuesta dinero y el servicio escala a 
 
 Además, un mensaje del chat no puede pasar de **4 000 caracteres** (`MAX_CARACTERES_MENSAJE`), el historial guardado se recorta (14 mensajes de 1 200 caracteres como máximo; al modelo viajan los últimos 8 turnos de 300 caracteres) y la subida de una foto está acotada a 8 MB. **No hay hilos ni tareas en segundo plano:** el único grupo de hilos (`hilos_de_trabajo`, 8 como máximo) corre tareas de UNA petición y se espera dentro de ella.
 
-**Presupuestos y alertas (fuera del repositorio, estado al 2026-12-07; solo herramientas gratuitas de Google Cloud, sin exportaciones de facturación con costo):**
+**Presupuestos y alertas (fuera del repositorio, estado al 2026-12-09; solo herramientas gratuitas de Google Cloud, sin exportaciones de facturación con costo):**
 
 | Proyecto | Presupuesto | Umbrales con aviso por correo |
 |----------|-------------|-------------------------------|
-| `academia-robles-cloudrun` (Cloud Run, Secret Manager) | 2 500 MXN | 50 %, 80 % y 100 % (además de una notificación a Pub/Sub) |
+| `academia-robles-cloudrun` (Cloud Run, Secret Manager) | **500 MXN** al mes (`FinOps_Academia_500MXN`; hasta el 2026-12-09 fue `FinOps_Academia_2500MXN` con 2 500 MXN) | 50 %, 80 % y 100 % (250, 400 y 500 MXN), además de una notificación a Pub/Sub |
 | `regina-valentina-app` (Firebase) | 350 MXN | 50 %, 80 %, 90 % y 100 % |
+
+Ambos son **mensuales** (mes calendario, hora del Pacífico), miden el gasto **neto de créditos** y sus umbrales son de gasto real. El nombre del presupuesto de `academia-robles-cloudrun` lleva el monto: si vuelve a cambiar, renómbralo también. El tópico de Pub/Sub `billing-alerts-ar` **no tiene ninguna suscripción**, así que no dispara ninguna automatización: el aviso real es el correo a los administradores de la cuenta de facturación. Un presupuesto **avisa, no detiene el gasto**.
 
 Se consultan con `gcloud billing budgets list --billing-account=<id> --billing-project=academia-robles-cloudrun` (la API de Budgets está habilitada solo en `academia-robles-cloudrun`; no se habilitó nada más). Revisión: Facturación → *Informes* (`https://console.cloud.google.com/billing/<id-de-la-cuenta>/reports`) y *FinOps Hub* (`https://console.cloud.google.com/billing/optimize`, eligiendo la cuenta); los permisos para abrirlos se comprobaron con `testIamPermissions`. **Recordatorio:** la factura de **Anthropic** no pasa por Google Cloud; hay que vigilar su consola (`console.anthropic.com`) por separado.
 
@@ -588,10 +603,13 @@ Como todas las escrituras las hace el backend con credenciales de servicio (no p
 
 | Operación | Quién | Condición |
 |-----------|-------|-----------|
-| `get`, `list` | Cualquiera (sin sesión) | Solo reportes con `activo == true` **y** `estado_moderacion == 'publicado'`. Los de cuarentena únicamente los lee un administrador (panel de auditoría) |
+| `get` (un documento suelto) | Cualquiera (sin sesión) | Solo reportes con `activo == true` **y** `estado_moderacion == 'publicado'`. Los de cuarentena únicamente los lee un administrador (panel de auditoría) |
+| `list` (el feed y el panel de auditoría) | Cualquiera (sin sesión) | La misma condición que `get` **y además** una cota de paginación: la consulta debe traer `.limit(n)` con **n ≤ 150** (`request.query.limit <= 150`). Sin `.limit(...)` o con más de 150 la lectura recibe `permission-denied` |
 | `create`, `update`, `delete` | **Nadie** desde un navegador | `allow ... : if false` (ni siquiera la administración: aprobar y borrar van por el backend) |
 
 `esAdmin()` exige `email_verified == true` y que el correo esté en la lista de administración (los dos correos de `ADMIN_EMAILS`); hoy solo sirve para **leer** la cuarentena.
+
+**Cota de paginación (desde el 2026-12-09).** `get` y `list` van en reglas separadas porque `request.query` solo existe en las listas (un `get` no trae consulta). La cota es 150 porque el feed de `rescate.html` pide `.limit(120)` y el panel de auditoría `.limit(ADMIN_QUARANTINE_LIMIT = 100)`; son las **únicas dos consultas** del frontend y ninguna lee un documento suelto. Si algún día el feed necesita más de 150, hay que subir la cota **y** el `.limit` del frontend a la vez, y desplegar las reglas a mano (`firebase deploy --only firestore --project regina-valentina-app`; el CI no las despliega). Un `rescate.html` en caché que consultara sin `.limit` recibiría `permission-denied` hasta recargarse: el `.limit(120)` del feed existe desde la primera versión de la página (ninguna copia vieja del feed se ve afectada), pero el `.limit(100)` de la cuarentena del panel de auditoría solo desde el 2026-12-07 (commit `e1a56ae`), así que un administrador con una copia anterior en caché tendría que recargar. Lo que la cota **no** hace: impedir que un script pida muchas veces 150 documentos (acota el tamaño de cada consulta, no su número; para eso están App Check y el límite de cuota, §12.2).
 
 **`firestore.rules` → `suscriptores_blog/{id}`:** cualquiera puede **crear** (correo válido de hasta 254 caracteres, `timestamp == request.time`); nadie puede leer, modificar ni borrar desde el navegador. **Todo lo demás** (`usuarios`, `cupones`, `articulos_blog`, `buzon`, `pagos_mp`…) está denegado a los navegadores.
 
@@ -599,7 +617,7 @@ Como todas las escrituras las hace el backend con credenciales de servicio (no p
 
 **Índice:** `firestore.indexes.json` define el compuesto `activo ↑ · estado_moderacion ↑ · fecha ↓`, que la consulta del feed (`limit 120`) necesita.
 
-> **Reglas probadas.** Las reglas se evaluaron con la API de pruebas de Firebase Rules (81 casos: lectura pública, cuarentena, ninguna escritura desde el navegador para visitante, autor, sesión sin Google y administrador, suscripciones, colecciones del backend cerradas, fotos y carpetas ajenas). Esas pruebas viven en el repositorio (`tests/test_rules.py`, §7.6). Las colecciones nuevas `rescate_denuncias` y `rescate_bloqueados` quedan cerradas a los navegadores por la regla final de «denegar todo»: **en la tercera ronda no hizo falta cambiar ni volver a desplegar `firestore.rules` ni `storage.rules`**.
+> **Reglas probadas.** Las reglas se evaluaron con la API de pruebas de Firebase Rules (102 casos: lectura pública, cuarentena, la cota de paginación de las listas —con el límite justo, uno por encima, sin límite y con la consulta vacía, para visitante, usuario y administrador—, ninguna escritura desde el navegador para visitante, autor, sesión sin Google y administrador, suscripciones, colecciones del backend cerradas, fotos y carpetas ajenas). Esas pruebas viven en el repositorio (`tests/test_rules.py`, §7.6). Las colecciones nuevas `rescate_denuncias` y `rescate_bloqueados` quedan cerradas a los navegadores por la regla final de «denegar todo»: **en la tercera ronda no hizo falta cambiar ni volver a desplegar `firestore.rules` ni `storage.rules`**; en la quinta ronda (2026-12-09) sí se cambió `firestore.rules` (la cota de paginación) y se desplegó a mano.
 
 > **Lista de administradores en cuatro sitios:** `ADMIN_EMAILS` en `frontend/rescate.html` (muestra el botón de auditoría), `esAdmin()` en `firestore.rules` (lee la cuarentena), y en `backend/app.py` el `DIRECTOR_EMAIL`, la variable `RESCATE_ADMINS` y el campo `is_admin` (moderan de verdad). **Un correo que esté en los dos primeros pero no en el backend puede ver la cuarentena y pulsar Aprobar, y el servidor le responderá 403**: agrégalo a `RESCATE_ADMINS` (o márcalo `is_admin`) para que pueda moderar.
 
@@ -781,9 +799,9 @@ CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --threa
 ```
 
 **Notas importantes**
-- **Economía de arranque en frío:** el servicio corre con **`min-instances = 0`** (escala a cero). No se activan instancias mínimas ni se agregan tareas de fondo ni bucles en segundo plano. Por eso `firebase-admin` y el cliente de Firestore se crean de forma perezosa (§3.4). Otros parámetros del servicio: `maxScale 5`, `containerConcurrency 80`, `timeoutSeconds 120`, `startup-cpu-boost` activo.
+- **Economía de arranque en frío:** el servicio corre con **`min-instances = 0`** (escala a cero). No se activan instancias mínimas ni se agregan tareas de fondo ni bucles en segundo plano. Por eso `firebase-admin` y el cliente de Firestore se crean de forma perezosa (§3.4). Otros parámetros del servicio: `maxScale 5`, `containerConcurrency 10` (desde el 2026-12-09; antes 80), `timeoutSeconds 120`, `startup-cpu-boost` activo.
 - **Arranque en frío típico: 15–25 s** (el histórico de 14 días va de 13 a ~33 s): suman el arranque del contenedor y la importación de los SDK. Desde la tercera ronda **todos los SDK pesados se importan de forma perezosa** (`anthropic`, `google-genai`, `firebase-admin`, Firestore y Storage), así que importar `app.py` cuesta ~0.6 s en una laptop rápida y el costo se paga en la primera petición que usa cada uno; `GET /precalentar` hace ese pago por adelantado mientras la persona escribe (§6.9). Firestore casi no pesa en el arranque porque su cliente se crea en la primera petición que lo usa.
-- **`--workers 1 --threads 8` (worker `gthread`):** casi todo lo que hace la app es ESPERAR (Claude, Gemini, Firestore, Storage), así que los hilos atienden varias peticiones a la vez sin duplicar la memoria de los SDK como haría un segundo proceso (el servicio tiene 512 MiB) y sin costo extra: Cloud Run factura la instancia, no los hilos. Un hilo bloqueado en Claude ya no deja en cola a los demás. La concurrencia configurada en Cloud Run sigue en 80 (mayor que los 8 hilos: lo que exceda espera en la cola de gunicorn, bajo el tope de 120 s); bajarla a ~8–16 repartiría mejor la carga entre instancias (Roadmap).
+- **`--workers 1 --threads 8` (worker `gthread`):** casi todo lo que hace la app es ESPERAR (Claude, Gemini, Firestore, Storage), así que los hilos atienden varias peticiones a la vez sin duplicar la memoria de los SDK como haría un segundo proceso (el servicio tiene 512 MiB) y sin costo extra: Cloud Run factura la instancia, no los hilos. Un hilo bloqueado en Claude ya no deja en cola a los demás. La concurrencia de Cloud Run es **10** desde el 2026-12-09 (antes 80), apenas por encima de los 8 hilos: como mucho 2 peticiones por instancia esperan un instante en la cola de gunicorn (bajo el tope de 120 s) y el resto se reparte entre instancias nuevas (hasta 5, o sea 50 peticiones simultáneas en total). Se fijó con `gcloud run services update regina-valentina --project=academia-robles-cloudrun --region=us-central1 --concurrency=10`. **`deploy-backend.yml` no pasa `--concurrency`**, y `gcloud run deploy` hereda lo que no se le indica (igual que `maxScale 5` y los secretos montados, que sobrevivieron a todos los despliegues del CI), así que el valor persiste sin tocar el workflow ni el Dockerfile; tras el primer despliegue del CI conviene confirmarlo con `gcloud run services describe`. Si algún día se quiere que el repositorio lo imponga, basta añadir `--concurrency=10` a los `flags` del workflow.
 - **`grpcio` fijado en `1.78.0`:** la versión `1.78.1` fue **retirada de PyPI (yanked)** porque se queda colgada (no da error) al usar credenciales por defecto dentro de Cloud Run/Functions (grpc/grpc#41725). **No subirla sin probar** una llamada real a Firestore desde Cloud Run.
 - Dependencias de Firestore, Storage y sesión: `firebase-admin 7.7.0`, `google-cloud-firestore 2.27.0`, `google-cloud-storage 3.4.1`, `PyJWT 2.15.1`, `CacheControl 0.15.0`. Para Gemini, `google-genai 1.75.0`: reemplaza a `google-generativeai` y a `google-ai-generativelanguage` (y a `tqdm`, que era dependencia suya), que se retiraron de `requirements.txt`; con las demás versiones fijadas `pip check` no encuentra requisitos rotos. La pila de SQLAlchemy ya no está.
 
@@ -801,18 +819,18 @@ El servicio `regina-valentina` ya no corre con `robles-gateway-sa` (una cuenta d
 
 | Dónde | Rol | Alcance | Para qué |
 |-------|-----|---------|----------|
-| `academia-robles-cloudrun` · Secret Manager | `roles/secretmanager.secretAccessor` | **Solo 5 secretos** (por secreto, no por proyecto): `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `MERCADOPAGO_ACCESS_TOKEN`, `GOOGLE_TTS_API_KEY` (entra como `TTS_API_KEY`) y `JWT_SECRET` (entra como `SECRET_KEY`) | Cloud Run los inyecta como variables de entorno al arrancar |
+| `academia-robles-cloudrun` · Secret Manager | `roles/secretmanager.secretAccessor` | **Solo 6 secretos** (por secreto, no por proyecto): `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `MERCADOPAGO_ACCESS_TOKEN`, `GOOGLE_TTS_API_KEY` (entra como `TTS_API_KEY`), `JWT_SECRET` (entra como `SECRET_KEY`) y, desde el 2026-12-09, `MP_WEBHOOK_SECRET` (entra como `MERCADOPAGO_WEBHOOK_SECRET`) | Cloud Run los inyecta como variables de entorno al arrancar |
 | `regina-valentina-app` · proyecto | `roles/datastore.user` | Proyecto | Leer y escribir Firestore (`usuarios`, `cupones`, `articulos_blog`, `buzon`, `pagos_mp`, `red_rescate`) |
 | `regina-valentina-app` · proyecto | `roles/firebaseauth.viewer` | Proyecto | Solo lectura de Auth. Hoy el código no lo usa (`verify_id_token` valida con los certificados públicos de Google y no necesita ningún permiso); queda disponible por si se activa `check_revoked` |
 | `regina-valentina-app` · bucket `regina-valentina-app.firebasestorage.app` | `roles/storage.objectAdmin` **con condición IAM** | Solo objetos bajo `red_rescate/` (`resource.name.startsWith("projects/_/buckets/regina-valentina-app.firebasestorage.app/objects/red_rescate/")`; el bucket usa acceso uniforme) | Subir, reemplazar y borrar las fotos de la Red |
 
 No tiene ningún rol a nivel de proyecto en `academia-robles-cloudrun`. La cuenta de CI/CD (`github-deploy-regina`) ya tenía `roles/iam.serviceAccountUser` en ese proyecto, que es lo que le permite desplegar el servicio "como" esta cuenta.
 
-**Cómo se mantiene.** `deploy-backend.yml` pasa `flags: '--service-account=regina-valentina-sa@… --min-instances=0'` a `deploy-cloudrun`, de modo que **cada despliegue conserva la cuenta dedicada y el escalado a cero**. Si hay que volver atrás: `gcloud run services update regina-valentina --service-account=robles-gateway-sa@academia-robles-cloudrun.iam.gserviceaccount.com --project=academia-robles-cloudrun --region=us-central1` (esa cuenta conserva sus roles).
+**Cómo se mantiene.** `deploy-backend.yml` pasa `flags: '--service-account=regina-valentina-sa@… --min-instances=0'` a `deploy-cloudrun`, de modo que **cada despliegue conserva la cuenta dedicada y el escalado a cero**. Si hay que volver atrás: `gcloud run services update regina-valentina --service-account=robles-gateway-sa@academia-robles-cloudrun.iam.gserviceaccount.com --project=academia-robles-cloudrun --region=us-central1` (esa cuenta conserva sus roles en `academia-robles-cloudrun`, pero **desde el 2026-12-09 ya no tiene `roles/datastore.user` en `regina-valentina-app`**: habría que devolvérselo con el comando del párrafo siguiente, o el servicio perdería Firestore).
 
 **Cómo se creó** (todo con `--project` explícito): `gcloud iam service-accounts create regina-valentina-sa --project=academia-robles-cloudrun`; un `gcloud secrets add-iam-policy-binding <secreto> --project=academia-robles-cloudrun --member=serviceAccount:… --role=roles/secretmanager.secretAccessor` por cada secreto; `gcloud projects add-iam-policy-binding regina-valentina-app --project=regina-valentina-app --member=serviceAccount:… --role=roles/datastore.user --condition=None` (y lo mismo con `roles/firebaseauth.viewer`); y `gcloud storage buckets add-iam-policy-binding gs://regina-valentina-app.firebasestorage.app --project=regina-valentina-app --member=serviceAccount:… --role=roles/storage.objectAdmin --condition='title=solo_red_rescate,…'`. Después de conceder, se leyó cada política de vuelta y se confirmó que ningún otro secreto la incluye.
 
-**Qué quedó pendiente a propósito:** `robles-gateway-sa` conserva `roles/datastore.user` en `regina-valentina-app` y `roles/secretmanager.secretAccessor` + `roles/storage.objectViewer` a nivel de proyecto en `academia-robles-cloudrun`. No se retiraron porque pueden usarlos otros servicios del mismo proyecto; si se confirma que no, conviene quitárselos (Roadmap).
+**La cuenta anterior, `robles-gateway-sa` (2026-12-09).** Se le **retiró `roles/datastore.user` en `regina-valentina-app`**: era un residuo (una persona se lo añadió el 2026-12-07, el día del traslado a Firestore, cuando Regina todavía corría con esa cuenta), el servicio `regina-valentina` usa `regina-valentina-sa` y ningún servicio de `academia-robles-cloudrun` (`robles-gateway`, `robles-mentoria`, `robles-auth`, `robles-gamification`) menciona ese proyecto en su configuración. Tras retirarlo se comprobó que Regina y la Red de Rescate siguen funcionando (el backend lee Firestore con `regina-valentina-sa`, el feed carga en Chrome real y el log no muestra errores de permisos). Reversa, si apareciera algún uso: `gcloud projects add-iam-policy-binding regina-valentina-app --member=serviceAccount:robles-gateway-sa@academia-robles-cloudrun.iam.gserviceaccount.com --role=roles/datastore.user --condition=None`. Sigue conservando `roles/secretmanager.secretAccessor` + `roles/storage.objectViewer` a nivel de proyecto en `academia-robles-cloudrun` (los usa el servicio `robles-gateway`): eso **no se tocó**. Como no hay registros de auditoría de acceso a datos, que nada más usara ese rol se dedujo de la configuración y de los permisos, no se pudo demostrar al 100 %.
 
 ### 7.6 Pruebas y verificación antes de publicar (`tests/`)
 
@@ -831,7 +849,7 @@ python tests/run_all.py --prod     # lo anterior + medición en Chrome y humo co
 | `tests/check_python_imagen.py` | Que `app.py` no use sintaxis que Python 3.12 (el del equipo) acepta y 3.11 (el de la imagen, `FROM python:3.11-slim`) rechaza: barras invertidas, comillas repetidas o comentarios dentro de las llaves de una f-string |
 | `tests/check_js.js` | Sintaxis del JavaScript en línea de `index.html` y `rescate.html` |
 | `tests/run_backend_tests.py` | **683 verificaciones** del backend real contra Firestore real en colecciones aisladas `zz_test_*` y usuarios de Auth desechables `@example.com` con ID tokens reales; Claude, Gemini, Mercado Pago y TTS son dobles de prueba (no gasta consultas de pago). Cubre sesión, chat y cuotas, pagos y webhook (firma, idempotencia, 5xx), moderación multimodal, fotos, CRUD, denuncias, bloqueos, límite de frecuencia y que no haya bucles ni reintentos ocultos |
-| `tests/test_rules.py` | `firestore.rules` y `storage.rules` (81 casos) con la API de evaluación de reglas: solo evalúa, no lee ni escribe datos |
+| `tests/test_rules.py` | `firestore.rules` y `storage.rules` (102 casos, entre ellos los de la cota de paginación de las listas) con la API de evaluación de reglas: solo evalúa, no lee ni escribe datos |
 | `tests/e2e/run_rescate.js` | La Red de Rescate en **Chrome real**, escritorio y móvil, contra el backend de este repositorio (294 verificaciones, entre ellas la limpieza de lo que creó): aligerado de fotos, etapas de progreso, reportar, panel de auditoría, bloqueo de autores, edición y borrado, accesibilidad y desbordes |
 | `tests/e2e/run_prod_ui.js` | Producción, **la experiencia de la persona**: en Chrome real contra el sitio publicado, publica un reporte con una foto del tamaño de la original (~30 KB) y mide desde el clic hasta ver el reporte publicado, con el servidor dormido (córrelo primero, tras ≥ 15 min sin tráfico) y con el servidor despierto, junto con las etapas que mostró la barra |
 | `tests/e2e/run_prod_smoke.js` | Producción tras un despliegue: `/precalentar`, CORS, sesión, chat con Gemini y Claude, **voz premium**, pagos, límite de frecuencia, **foto real moderada por Gemini de verdad**, denuncias, bloqueos y la comparación de tiempos foto original contra aligerada |
@@ -954,20 +972,32 @@ Detalle: `pago_real` lo marca el **webhook**, solo después de que la API de Mer
 
 Mercado Pago firma cada notificación con la «clave secreta» de la aplicación. El webhook la valida **solo si existe `MERCADOPAGO_WEBHOOK_SECRET`** (sin ella funciona como siempre, así que cargar la clave es un paso aparte y no rompe nada). La cabecera trae `ts=<segundos>,v1=<hex>` y la firma es **HMAC-SHA256** de `id:<data.id>;request-id:<x-request-id>;ts:<ts>;` (los pares que faltan se omiten), el mismo algoritmo del SDK oficial. Resultado: firma válida → se procesa; **inválida → 401** `firma_invalida`; **ausente** (las IPN antiguas no la traen) → se acepta y se deja una advertencia en el log, salvo con `MERCADOPAGO_WEBHOOK_ESTRICTO=1`, que también la rechaza con 401. Aun sin firma el pago no se puede falsificar: su estado y su usuario salen siempre de la consulta a la API de Mercado Pago, nunca del cuerpo del aviso.
 
-**Cómo activarla (la clave solo la puede copiar el Director desde el panel de Mercado Pago; Claude nunca la lee ni la imprime):**
+**Cómo se cargó (la clave solo la puede copiar el Director desde el panel de Mercado Pago; Claude nunca la imprime):**
 
 ```bash
-# 1) Guardar la clave en Secret Manager SIN BOM ni salto de línea: usa Git Bash (en PowerShell 5 las tuberías agregan BOM/UTF-16, así quedó el secreto de la voz). El código también limpia BOM y espacios
-printf %s "<clave secreta>" | gcloud secrets create MERCADOPAGO_WEBHOOK_SECRET --data-file=- --project=academia-robles-cloudrun
-# 2) Darle acceso solo a la cuenta de servicio dedicada
-gcloud secrets add-iam-policy-binding MERCADOPAGO_WEBHOOK_SECRET --project=academia-robles-cloudrun \
+# 1) La clave vive en Secret Manager como `MP_WEBHOOK_SECRET` (la guardó el Director el 2026-11-22). Para una alta desde cero o una rotación
+#    (`gcloud secrets versions add MP_WEBHOOK_SECRET --data-file=- ...`): guárdala SIN BOM ni salto de línea desde Git Bash (en PowerShell 5
+#    las tuberías agregan BOM/UTF-16, así quedó el secreto de la voz); el código también limpia BOM y espacios
+printf %s "<clave secreta>" | gcloud secrets create MP_WEBHOOK_SECRET --data-file=- --project=academia-robles-cloudrun
+# 2) Darle acceso SOLO a ese secreto a la cuenta de servicio dedicada (no a nivel de proyecto)
+gcloud secrets add-iam-policy-binding MP_WEBHOOK_SECRET --project=academia-robles-cloudrun \
   --member=serviceAccount:regina-valentina-sa@academia-robles-cloudrun.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
-# 3) Montarla en el servicio (los despliegues del CI conservan los secretos del servicio)
+# 3) Montarla con el nombre que espera el código (el del secreto y el de la variable no coinciden; los despliegues del CI conservan los secretos del servicio)
 gcloud run services update regina-valentina --project=academia-robles-cloudrun --region=us-central1 \
-  --update-secrets=MERCADOPAGO_WEBHOOK_SECRET=MERCADOPAGO_WEBHOOK_SECRET:latest
+  --update-secrets=MERCADOPAGO_WEBHOOK_SECRET=MP_WEBHOOK_SECRET:latest
 ```
 
-**Estado al 2026-12-07:** el código está desplegado pero la variable **no está definida** en el servicio, así que la firma aún no se valida. Después de cargarla, compruébalo con «Simular notificación» en el panel de Mercado Pago y mira el log de Cloud Run (`[WEBHOOK WARN]` si algo no cuadra). No actives `MERCADOPAGO_WEBHOOK_ESTRICTO` hasta confirmar que todos los avisos llegan firmados.
+**Estado al 2026-12-09: la firma se valida en producción.** Ese día se conectó `MP_WEBHOOK_SECRET` con los pasos 2 y 3 (la revisión `regina-valentina-00034-nxg` lo monta junto con la concurrencia 10). Antes se leyó **una sola vez, en memoria y sin imprimirla**, solo para comprobar su formato: la versión más reciente (`latest`; el secreto tiene dos habilitadas) no trae BOM (ni UTF-8 ni UTF-16), ni bytes nulos, ni espacios ni saltos de línea al principio o al final, y la limpieza del código no le quita nada. Comprobado en producción: una notificación con firma **incorrecta** respondió **401** `firma_invalida`, una **sin firma** respondió **200** (el modo estricto no está activo) y `MERCADOPAGO_WEBHOOK_ESTRICTO` no está definido.
+
+**Qué falta (solo el Director):** pulsar «Simular notificación» en Mercado Pago Developers → Webhooks. Con la clave correcta, el aviso debe responder 200 y dejar en el log `Mercado Pago respondió status=404 al consultar el pago …` (el pago de prueba no existe: es lo esperado). Si el log dice `Notificación rechazada: firma invalida`, la clave guardada no es la del panel. **Hasta que se haga esa prueba, un aviso REAL firmado con otra clave se rechazaría con 401** (Mercado Pago lo reintenta, pero el pago no se confirmaría por el webhook). Para leer el log y, si hace falta, revertir:
+
+```bash
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="regina-valentina" AND (httpRequest.requestUrl:"/webhook" OR textPayload:"[WEBHOOK")' --project=academia-robles-cloudrun --freshness=10m --limit=15 --format="value(timestamp,httpRequest.status,textPayload)"
+# Reversa (vuelve a aceptar los avisos sin validar la firma; sale una revisión nueva en unos segundos):
+gcloud run services update regina-valentina --project=academia-robles-cloudrun --region=us-central1 --remove-secrets=MERCADOPAGO_WEBHOOK_SECRET
+```
+
+No actives `MERCADOPAGO_WEBHOOK_ESTRICTO` hasta confirmar que todos los avisos llegan firmados.
 
 ---
 
@@ -1031,7 +1061,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 - **CORS whitelist**: Solo dominios conocidos pueden llamar al backend desde un navegador.
 - **Sin cookies de sesión**: la autenticación va en la cabecera `Authorization`, por lo que el CSRF clásico no aplica.
 - **La Red de Rescate se escribe solo desde el servidor**: publicar exige Google, la moderación con Claude la decide el backend (no el navegador), el autor sale del token, la hora la pone el servidor y las fotos se validan por sus bytes y se guardan en una carpeta acotada. Editar y borrar solo puede el autor o un administrador, y las reglas de Firestore y Storage niegan toda escritura desde navegadores.
-- **Mínimo privilegio en la nube**: el servicio corre con una cuenta propia que solo lee sus 5 secretos y solo toca Firestore, Auth (lectura) y la carpeta `red_rescate/` del bucket (§7.5).
+- **Mínimo privilegio en la nube**: el servicio corre con una cuenta propia que solo lee sus 6 secretos y solo toca Firestore, Auth (lectura) y la carpeta `red_rescate/` del bucket (§7.5).
 - **Webhook idempotente y firmado**: cada pago aprobado se registra en una transacción; repetirlo no prolonga el VIP. Valida `x-signature` en cuanto se carga `MERCADOPAGO_WEBHOOK_SECRET` (§9.2), marca `pago_real` solo tras confirmar el pago con la API de Mercado Pago y responde 503 cuando MP falla para que reintente.
 - **Fotos revisadas por IA antes de publicarse**: texto + foto en una sola llamada multimodal; una foto que no se pudo revisar jamás se publica (§6.3).
 - **Moderación comunitaria con freno**: denuncias de cuentas de Google distintas (una por cuenta, en transacción), auto-cuarentena al llegar a 5, bloqueo de autores solo por la administración y sin recaída tras aprobar (§6.8).
@@ -1040,21 +1070,20 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 
 ### 12.2 Deuda de Seguridad Conocida
 
-**Cerrado en el cierre de pendientes y en la tercera ronda (ya no es deuda):** `/moderate` e `/ilustrar` exigen sesión; la moderación de la Red la decide el servidor (el navegador ya no escribe reportes); el webhook de Mercado Pago es idempotente, **valida su firma cuando la clave está cargada**, **marca `pago_real` él mismo** y **hace que MP reintente ante un 5xx**; el servicio corre con una cuenta de servicio dedicada; el SDK de Gemini está migrado a `google-genai`; las **fotos se moderan con IA**; hay **límite de frecuencia** y topes de tokens y de tiempo en todas las llamadas a IA; gunicorn atiende **8 peticiones a la vez** por instancia; y las pruebas viven en el repositorio. **Cerrado en la cuarta ronda (2026-12-08):** una edición ya no puede publicar una foto o un texto que la IA retuvo sin volver a revisarlo; una imagen **animada** (GIF, WEBP o APNG) ya no puede esconder cuadros que nadie revisó; el texto de un reporte ya no puede cerrar la etiqueta que lo encierra para la IA; el análisis interno de la IA (`motivo_ia`) ya no queda en un reporte publicado; y el límite de frecuencia ya no se vacía entero ni cuenta cada dirección IPv6 por separado.
+**Cerrado en el cierre de pendientes y en la tercera ronda (ya no es deuda):** `/moderate` e `/ilustrar` exigen sesión; la moderación de la Red la decide el servidor (el navegador ya no escribe reportes); el webhook de Mercado Pago es idempotente, **valida su firma cuando la clave está cargada**, **marca `pago_real` él mismo** y **hace que MP reintente ante un 5xx**; el servicio corre con una cuenta de servicio dedicada; el SDK de Gemini está migrado a `google-genai`; las **fotos se moderan con IA**; hay **límite de frecuencia** y topes de tokens y de tiempo en todas las llamadas a IA; gunicorn atiende **8 peticiones a la vez** por instancia; y las pruebas viven en el repositorio. **Cerrado en la cuarta ronda (2026-12-08):** una edición ya no puede publicar una foto o un texto que la IA retuvo sin volver a revisarlo; una imagen **animada** (GIF, WEBP o APNG) ya no puede esconder cuadros que nadie revisó; el texto de un reporte ya no puede cerrar la etiqueta que lo encierra para la IA; el análisis interno de la IA (`motivo_ia`) ya no queda en un reporte publicado; y el límite de frecuencia ya no se vacía entero ni cuenta cada dirección IPv6 por separado. **Cerrado en la quinta ronda (2026-12-09):** el webhook ya **valida la firma** en producción (la clave está montada); la lectura de `red_rescate` ya no puede pedir la colección entera (cota de paginación `limit <= 150` en las reglas); la concurrencia de Cloud Run (10) quedó alineada con los 8 hilos de gunicorn; y `robles-gateway-sa` ya no tiene permisos sobre Firestore de `regina-valentina-app`.
 
 - **Límite de frecuencia solo por instancia y en memoria**: frena bucles, scripts y cuentas abusivas, pero cada instancia (hasta 5) cuenta aparte y se reinicia con cada arranque en frío; un atacante con muchas cuentas y muchas IP no queda detenido. Faltan un almacén compartido o Cloud Armor, y evaluar Firebase App Check (§4.5).
-- **La firma del webhook espera la clave:** el código la valida, pero hasta que el Director cargue `MERCADOPAGO_WEBHOOK_SECRET` (§9.2) los avisos se siguen aceptando sin firma (el pago igual se confirma contra la API de Mercado Pago, así que no se puede falsificar).
+- **La firma del webhook ya se valida, pero falta la prueba con el panel de Mercado Pago:** la clave está montada (§9.2), pero hasta que el Director pulse «Simular notificación» no se sabe que es la misma que usa Mercado Pago (si no lo fuera, los avisos reales firmados darían 401; la reversa es `--remove-secrets`). Con `MERCADOPAGO_WEBHOOK_ESTRICTO` apagado, un aviso **sin** firma (las IPN antiguas) se sigue aceptando; el pago igual se confirma contra la API de Mercado Pago, así que no se puede falsificar.
 - **Reintentos del webhook:** MP reintenta un aviso cuando recibe 500 o 503; un 404 de la API de MP (id inexistente, como la notificación de prueba del panel) se da por entregado. Si MP deja de reintentar antes de que su API se recupere, un administrador puede activar el VIP a mano (`/admin/hacer_premium`).
 - **`pago_real` es solo de métricas:** lo marca el webhook tras confirmar el pago; no concede ni quita VIP.
 - **Las fotos dependen de la disponibilidad de Gemini:** si el servicio de IA falla, expira o sus filtros de seguridad bloquean la imagen, la foto no se publica (queda en cuarentena para que un administrador la apruebe a mano). Es la decisión segura —una imagen explícita visible no se deshace—, pero con Gemini caído todo reporte **con foto** necesita revisión manual.
 - **Administradores de la Red en cuatro sitios** (§6.4): `ADMIN_EMAILS` y `esAdmin()` solo muestran/leen; la moderación real depende de `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin`. Si se agrega un administrador en un sitio y no en el otro, verá la cuarentena pero el servidor le negará aprobar.
-- **Cuenta de servicio anterior**: `robles-gateway-sa` conserva sus roles (§7.5) **a propósito**: la usa el servicio Cloud Run `robles-gateway` del mismo proyecto, no hay registros de auditoría de acceso a datos para comprobar qué más la usa y el código de ese servicio no está en este repositorio. Retirarle roles exige que el Director confirme que ningún otro servicio los necesita.
+- **Cuenta de servicio anterior**: `robles-gateway-sa` ya no tiene permisos en `regina-valentina-app` (se le retiró `roles/datastore.user` el 2026-12-09, §7.5). En `academia-robles-cloudrun` conserva sus roles **a propósito**: la usa el servicio Cloud Run `robles-gateway`, no hay registros de auditoría de acceso a datos para comprobar qué más la usa y el código de ese servicio no está en este repositorio. Retirarle esos roles exige que el Director confirme que ningún otro servicio los necesita.
 - **Token no revocable al instante**: `verify_id_token` no consulta revocaciones (`check_revoked`); un token vencido o de una cuenta vetada solo se frena donde el código revisa `is_banned` (hoy `/chat` y `/reclamar_racha`). Una cuenta vetada todavía puede editar o borrar sus propios reportes de la Red hasta que venza el token (1 h).
 - **Sin copias de seguridad configuradas** en Firestore (exportaciones programadas o recuperación a un punto en el tiempo). Las fotos borradas de Storage se conservan 7 días (política de eliminación temporal del bucket).
-- **La regla pública de lectura del feed no acota `limit`:** `firestore.rules` deja listar `red_rescate` (solo lo publicado) sin tope de documentos por consulta; un script podría paginar el feed completo una y otra vez y gastar lecturas de Firestore. Hoy son muy pocos documentos y el feed pide a lo más 120. Acotarlo (`request.query.limit <= 120`) exige desplegar reglas (`firebase deploy --only firestore`) y comprobar antes que ninguna consulta del frontend (`rescate.html`: el feed y el panel de auditoría) quede sin `limit`; no se hizo para no tocar reglas sin necesidad.
+- **La cota de paginación acota el tamaño de cada consulta, no cuántas se hacen:** desde el 2026-12-09 `firestore.rules` exige `limit <= 150` al listar `red_rescate` (§6.4), así que ya no se puede volcar la colección entera de un tirón; pero un script todavía puede pedir 150 documentos muchas veces y gastar lecturas de Firestore. Hoy son muy pocos documentos y el feed pide 120. Para frenar eso falta App Check o un tope de cuota. Las reglas se despliegan a mano, no por el CI.
 - **Brigadas contra un reporte legítimo:** denunciar es gratis y basta con 5 cuentas de Google distintas para que un reporte pase a cuarentena (§6.8). Las cuentas de Google no cuestan nada, así que un grupo decidido puede ocultar un reporte hasta que la administración lo revise; la defensa es ese panel (al aprobarlo, el reporte no recae) y el bloqueo de autores, no el umbral.
 - **Una foto en cuarentena sigue en Storage:** `storage.rules` deja leer (`get`) cualquier foto de `red_rescate/` por su dirección exacta, y esa dirección lleva el id del reporte y 8 caracteres al azar: solo la conocen el autor y la administración, pero es una dirección no listada, no un permiso. Para una foto que la IA marcó como explícita, el borrado queda en manos de la administración (al borrar el reporte se borra la foto).
-- **Concurrencia de Cloud Run mayor que los hilos:** el servicio acepta hasta 80 peticiones por instancia pero gunicorn atiende 8 a la vez; el exceso espera en cola (bajo el tope de 120 s). No se cambió; ver Roadmap.
 - **Tracebacks**: algunos endpoints (`/guardar_resumen`, `generar_articulo`, `autopiloto_blog`) devuelven `str(exception)` al frontend en caso de error — expone información de implementación. Las rutas de la Red de Rescate devuelven siempre un mensaje genérico en español (`error_interno`) y dejan el detalle solo en el log.
 
 ---
@@ -1095,19 +1124,18 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 
 ## 14. Roadmap Técnico Recomendado
 
-*(Cerrados: moderación y escritura de reportes en el servidor, sesión obligatoria en `/moderate` e `/ilustrar`, idempotencia del webhook, cuenta de servicio dedicada, migración a `google-genai`, hilos en gunicorn, moderación de fotos con IA, límite de frecuencia básico, `pago_real` en el webhook, reintentos de MP ante un 5xx y la suite de pruebas en el repositorio.)*
+*(Cerrados: moderación y escritura de reportes en el servidor, sesión obligatoria en `/moderate` e `/ilustrar`, idempotencia del webhook, cuenta de servicio dedicada, migración a `google-genai`, hilos en gunicorn, moderación de fotos con IA, límite de frecuencia básico, `pago_real` en el webhook, reintentos de MP ante un 5xx, la suite de pruebas en el repositorio y, el 2026-12-09, la clave del webhook montada, la concurrencia de Cloud Run en 10, la cota de paginación del feed y el retiro del rol residual de `robles-gateway-sa` en `regina-valentina-app`.)*
 
-1. **Cargar la clave del webhook de Mercado Pago** (`MERCADOPAGO_WEBHOOK_SECRET`, §9.2) y, cuando todos los avisos lleguen firmados, activar `MERCADOPAGO_WEBHOOK_ESTRICTO=1`. Es el único paso que solo puede hacer el Director (la clave sale de su panel de Mercado Pago).
-2. **Ajustar la concurrencia de Cloud Run** (`--concurrency` de 80 a ~8–16) para que coincida con los 8 hilos de gunicorn y el autoscaler reparta la carga entre instancias; medir antes y después.
-3. **Rate limiting compartido**: el límite actual es por instancia y en memoria; para algo más firme, almacén compartido o Cloud Armor, y evaluar Firebase App Check. En el mismo despliegue de reglas puede acotarse `limit` en la lectura pública de `red_rescate` (§12.2).
-4. **Retirar los roles de la cuenta anterior** (`robles-gateway-sa`) solo cuando el Director confirme que el servicio `robles-gateway` y cualquier otro ya no los necesitan; evaluar `check_revoked` en `verify_id_token` (ya tiene `firebaseauth.viewer`).
-5. **Administradores de la Red en un solo sitio**: hoy hay que mantener sincronizados `ADMIN_EMAILS`, `esAdmin()`, `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin` (§6.4); `RESCATE_ADMINS` sigue sin definirse en producción.
-6. **Despliegue de reglas e índices en el CI**: un job con alcance acotado (`--only firestore,storage`) para que `firestore.rules`, `firestore.indexes.json` y `storage.rules` no dependan de un paso manual (hay que darle a la cuenta de CI un rol de reglas de Firebase). Opcional: ejecutar `python tests/run_all.py --rapido` y la batería del backend en el CI antes de desplegar.
-7. **Blueprints Flask**: `app.py` ya tiene casi 3 000 líneas; dividirlo en módulos: `auth.py`, `chat.py`, `admin.py`, `blog.py`, `pagos.py`, `rescate.py`.
-8. **Copias de seguridad**: exportaciones programadas de Firestore o recuperación a un punto en el tiempo.
-9. **Error handling centralizado**: Blueprint de errores Flask que devuelva JSON estructurado sin tracebacks.
-10. **Logging estructurado**: Reemplazar `print()` con `logging` de Python + Cloud Logging sink.
-11. **PWA offline**: Implementar Service Worker con cache strategy para `index.html` y assets estáticos.
+1. **Probar la firma del webhook con «Simular notificación»** (Mercado Pago Developers → Webhooks; log y reversa en §9.2) y, cuando todos los avisos lleguen firmados, activar `MERCADOPAGO_WEBHOOK_ESTRICTO=1`. Solo el Director puede hacerlo desde su panel de Mercado Pago (la clave ya está cargada).
+2. **Rate limiting compartido**: el límite actual es por instancia y en memoria; para algo más firme, almacén compartido o Cloud Armor, y evaluar Firebase App Check (la cota `limit <= 150` de las reglas acota el tamaño de cada lectura, no cuántas se hacen, §12.2).
+3. **Retirar los roles que le quedan a la cuenta anterior** (`robles-gateway-sa`, en `academia-robles-cloudrun`) solo cuando el Director confirme que el servicio `robles-gateway` y cualquier otro ya no los necesitan; evaluar `check_revoked` en `verify_id_token` (ya tiene `firebaseauth.viewer`).
+4. **Administradores de la Red en un solo sitio**: hoy hay que mantener sincronizados `ADMIN_EMAILS`, `esAdmin()`, `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin` (§6.4); `RESCATE_ADMINS` sigue sin definirse en producción.
+5. **Despliegue de reglas e índices en el CI**: un job con alcance acotado (`--only firestore,storage`) para que `firestore.rules`, `firestore.indexes.json` y `storage.rules` no dependan de un paso manual (hay que darle a la cuenta de CI un rol de reglas de Firebase). Opcional: ejecutar `python tests/run_all.py --rapido` y la batería del backend en el CI antes de desplegar.
+6. **Blueprints Flask**: `app.py` ya tiene casi 3 000 líneas; dividirlo en módulos: `auth.py`, `chat.py`, `admin.py`, `blog.py`, `pagos.py`, `rescate.py`.
+7. **Copias de seguridad**: exportaciones programadas de Firestore o recuperación a un punto en el tiempo.
+8. **Error handling centralizado**: Blueprint de errores Flask que devuelva JSON estructurado sin tracebacks.
+9. **Logging estructurado**: Reemplazar `print()` con `logging` de Python + Cloud Logging sink.
+10. **PWA offline**: Implementar Service Worker con cache strategy para `index.html` y assets estáticos.
 
 *(Los puntos de V1266 "migrar a PostgreSQL" y "Alembic" quedaron superados al adoptar Firestore.)*
 

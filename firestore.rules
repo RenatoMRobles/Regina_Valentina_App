@@ -8,9 +8,11 @@ rules_version = '2';
 //
 // Los navegadores solo tocan dos colecciones:
 //   · red_rescate        → SOLO LECTURA. El feed es público (sin sesión) y la administración además lee la
-//                          cuarentena. Crear, editar, cambiar de estado, aprobar y borrar reportes lo hace el
-//                          backend con el ID token verificado y la moderación hecha en el servidor: ninguna
-//                          escritura de un navegador (ni siquiera la de un administrador) pasa por aquí.
+//                          cuarentena. Las LISTAS (el feed y el panel de auditoría) llevan una cota de paginación:
+//                          la consulta debe traer `.limit(n)` con n <= 150. Crear, editar, cambiar de estado,
+//                          aprobar y borrar reportes lo hace el backend con el ID token verificado y la moderación
+//                          hecha en el servidor: ninguna escritura de un navegador (ni siquiera la de un
+//                          administrador) pasa por aquí.
 //   · suscriptores_blog  → alta de un correo (solo crear; nadie lo puede leer desde el navegador).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -28,8 +30,17 @@ service cloud.firestore {
 
     match /red_rescate/{reporteId} {
       // Feed público: solo reportes activos y ya publicados. Los de cuarentena únicamente los ve la administración.
-      allow get, list: if esAdmin()
-                       || (resource.data.activo == true && resource.data.estado_moderacion == 'publicado');
+      // `get` (un documento suelto) no trae consulta, por eso va aparte de `list`: `request.query` solo existe en las listas.
+      allow get: if esAdmin()
+                 || (resource.data.activo == true && resource.data.estado_moderacion == 'publicado');
+
+      // Cota de paginación (<= 150): el feed pide `.limit(120)` y el panel de auditoría `.limit(100)` (frontend/rescate.html).
+      // Una consulta SIN límite o con más de 150 se rechaza (permission-denied): nadie vuelca la colección entera de una
+      // lectura. Si la consulta no trae `.limit(...)`, `request.query.limit` no existe y la comparación falla = se deniega.
+      // Si algún día el feed necesita más de 150, hay que subir esta cota Y el `.limit` del frontend a la vez.
+      allow list: if request.query.limit <= 150
+                  && (esAdmin()
+                      || (resource.data.activo == true && resource.data.estado_moderacion == 'publicado'));
 
       // Nada se escribe desde el navegador: el backend crea, edita y borra con credenciales de servicio.
       allow create, update, delete: if false;

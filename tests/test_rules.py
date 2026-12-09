@@ -48,11 +48,15 @@ def reporte(**extra):
     return base
 
 
-def caso(nombre, esperado, metodo, ruta, auth=None, existente=None, nuevo=None, storage=False):
+def caso(nombre, esperado, metodo, ruta, auth=None, existente=None, nuevo=None, storage=False, consulta=None):
     path = f"/b/{BUCKET}/o/{ruta}" if storage else f"{DOCS}/{ruta}"
     req = {"method": metodo, "path": path, "time": NOW}
     if auth is not None:
         req["auth"] = auth
+    if consulta is not None:
+        # Solo las LISTAS de Firestore traen consulta (`request.query`): {"limit": n} es lo que pone `.limit(n)` en el cliente.
+        # Una lista sin `.limit(...)` se simula SIN este campo (o con {}): `request.query.limit` no existe.
+        req["query"] = consulta
     if nuevo is not None:
         req["resource"] = {"data": nuevo} if not storage else nuevo
     tc = {"expectation": esperado, "request": req, "expressionReportLevel": "NONE"}
@@ -73,6 +77,11 @@ CUARENTENA_BLOQUEADO = reporte(estado_moderacion="cuarentena", aprobado=False, o
 REVISADO = reporte(revisado_por_admin=True, revisado_en=NOW, aprobado_por="administrador", aprobado_en=NOW)
 FOTO = "red_rescate/r1-1a2b3c4d.jpg"
 IMG = {"contentType": "image/jpeg", "size": 120000}
+# Consultas reales de frontend/rescate.html: el feed pide `.limit(120)` y el panel de cuarentena `.limit(ADMIN_QUARANTINE_LIMIT = 100)`.
+# La regla exige `request.query.limit <= 150` en las listas (COTA_LISTA); un `get` de un documento suelto no trae consulta.
+COTA_LISTA = 150
+LISTA_FEED = {"limit": 120}
+LISTA_PANEL = {"limit": 100}
 DENUNCIA = {"reporte_id": "r1", "total": 2, "pendientes": 2, "motivos": {"spam": 2}, "ultima": NOW}
 DENUNCIANTE = {"uid": "u-google", "motivo": "spam", "fecha": NOW}
 BLOQUEO = {"uid": "u-google", "nombre": "Alguien", "motivo": "Spam", "accion": "ocultar", "reportes_afectados": 2, "bloqueado_por_uid": "u-admin", "bloqueado_en": NOW}
@@ -80,11 +89,11 @@ BLOQUEO = {"uid": "u-google", "nombre": "Alguien", "motivo": "Spam", "accion": "
 FIRESTORE = [
     # ── Lectura pública del feed (sin sesión) ──
     caso("anónimo lee reporte publicado (get)", "ALLOW", "get", "red_rescate/r1", None, PUBLICADO),
-    caso("anónimo lista reportes publicados (list)", "ALLOW", "list", "red_rescate/r1", None, PUBLICADO),
+    caso("anónimo lista reportes publicados (list, el feed: .limit(120))", "ALLOW", "list", "red_rescate/r1", None, PUBLICADO, consulta=LISTA_FEED),
     caso("usuario con Google lee reporte publicado", "ALLOW", "get", "red_rescate/r1", GOOGLE, PUBLICADO),
     caso("anónimo lee un reporte publicado que la administración ya revisó (marcas de revisión)", "ALLOW", "get", "red_rescate/r1", None, REVISADO),
     caso("anónimo NO lee cuarentena", "DENY", "get", "red_rescate/r1", None, CUARENTENA),
-    caso("anónimo NO lista cuarentena", "DENY", "list", "red_rescate/r1", None, CUARENTENA),
+    caso("anónimo NO lista cuarentena (aunque traiga un límite válido)", "DENY", "list", "red_rescate/r1", None, CUARENTENA, consulta=LISTA_PANEL),
     caso("anónimo NO lee cuarentena de la IA (con su motivo)", "DENY", "get", "red_rescate/r1", None, CUARENTENA_IA),
     caso("anónimo NO lee cuarentena por denuncias (con su resumen)", "DENY", "get", "red_rescate/r1", None, CUARENTENA_DENUNCIAS),
     caso("anónimo NO lee reportes ocultos por el bloqueo de su autor", "DENY", "get", "red_rescate/r1", None, CUARENTENA_BLOQUEADO),
@@ -97,8 +106,30 @@ FIRESTORE = [
     caso("admin lee cuarentena de la IA (panel de auditoría)", "ALLOW", "get", "red_rescate/r1", ADMIN, CUARENTENA_IA),
     caso("admin lee cuarentena por denuncias (panel de auditoría)", "ALLOW", "get", "red_rescate/r1", ADMIN, CUARENTENA_DENUNCIAS),
     caso("admin lee reportes ocultos por bloqueo", "ALLOW", "get", "red_rescate/r1", ADMIN, CUARENTENA_BLOQUEADO),
-    caso("admin lista cuarentena (panel de auditoría)", "ALLOW", "list", "red_rescate/r1", ADMIN, CUARENTENA),
+    caso("admin lista cuarentena (panel de auditoría: .limit(100))", "ALLOW", "list", "red_rescate/r1", ADMIN, CUARENTENA, consulta=LISTA_PANEL),
     caso("admin sin correo verificado NO lee cuarentena", "DENY", "get", "red_rescate/r1", ADMIN_SIN_VERIFICAR, CUARENTENA),
+    caso("admin sin correo verificado NO lista cuarentena (aunque traiga un límite válido)", "DENY", "list", "red_rescate/r1", ADMIN_SIN_VERIFICAR, CUARENTENA, consulta=LISTA_PANEL),
+    # ── Cota de paginación: `get` y `list` van separados; las listas EXIGEN `.limit(n)` con n <= 150 ──
+    caso("get sigue sin necesitar consulta ni límite (la cota solo rige en las listas): anónimo lee publicado", "ALLOW", "get", "red_rescate/r1", None, PUBLICADO),
+    caso("get sigue sin necesitar consulta ni límite: admin lee cuarentena", "ALLOW", "get", "red_rescate/r1", ADMIN, CUARENTENA),
+    caso("lista del feed con el límite del feed (120) pasa", "ALLOW", "list", "red_rescate/r1", None, PUBLICADO, consulta={"limit": 120}),
+    caso("lista con el límite del panel (100) pasa para el admin", "ALLOW", "list", "red_rescate/r1", ADMIN, CUARENTENA, consulta={"limit": 100}),
+    caso("lista con un límite chico (1) pasa", "ALLOW", "list", "red_rescate/r1", None, PUBLICADO, consulta={"limit": 1}),
+    caso(f"lista con el límite justo en la cota ({COTA_LISTA}) pasa", "ALLOW", "list", "red_rescate/r1", None, PUBLICADO, consulta={"limit": COTA_LISTA}),
+    caso(f"admin: lista con el límite justo en la cota ({COTA_LISTA}) pasa", "ALLOW", "list", "red_rescate/r1", ADMIN, CUARENTENA, consulta={"limit": COTA_LISTA}),
+    caso("usuario con Google lista el feed con límite 120", "ALLOW", "list", "red_rescate/r1", GOOGLE, PUBLICADO, consulta=LISTA_FEED),
+    caso("lista SIN límite (sin consulta) se rechaza: anónimo", "DENY", "list", "red_rescate/r1", None, PUBLICADO),
+    caso("lista con consulta vacía (sin .limit) se rechaza: anónimo", "DENY", "list", "red_rescate/r1", None, PUBLICADO, consulta={}),
+    caso("lista SIN límite se rechaza: usuario con Google", "DENY", "list", "red_rescate/r1", GOOGLE, PUBLICADO),
+    caso("lista SIN límite se rechaza: admin (cuarentena)", "DENY", "list", "red_rescate/r1", ADMIN, CUARENTENA),
+    caso("lista SIN límite se rechaza: admin (publicados)", "DENY", "list", "red_rescate/r1", ADMIN, PUBLICADO),
+    caso(f"lista con límite {COTA_LISTA + 1} (uno sobre la cota) se rechaza: anónimo", "DENY", "list", "red_rescate/r1", None, PUBLICADO, consulta={"limit": COTA_LISTA + 1}),
+    caso("lista con límite 1000 se rechaza: anónimo", "DENY", "list", "red_rescate/r1", None, PUBLICADO, consulta={"limit": 1000}),
+    caso(f"lista con límite {COTA_LISTA + 1} se rechaza: usuario con Google", "DENY", "list", "red_rescate/r1", GOOGLE, PUBLICADO, consulta={"limit": COTA_LISTA + 1}),
+    caso(f"lista con límite {COTA_LISTA + 1} se rechaza: admin", "DENY", "list", "red_rescate/r1", ADMIN, CUARENTENA, consulta={"limit": COTA_LISTA + 1}),
+    caso("lista con límite 1000 se rechaza: admin", "DENY", "list", "red_rescate/r1", ADMIN, CUARENTENA, consulta={"limit": 1000}),
+    caso("la cota no abre nada: usuario normal NO lista cuarentena aunque ponga límite 100", "DENY", "list", "red_rescate/r1", GOOGLE, CUARENTENA, consulta=LISTA_PANEL),
+    caso("la cota no abre nada: nadie lista inactivos aunque ponga límite 120", "DENY", "list", "red_rescate/r1", None, INACTIVO, consulta=LISTA_FEED),
     # ── Escrituras: NINGUNA desde el navegador (las hace el backend con credenciales de servicio) ──
     caso("anónimo NO crea", "DENY", "create", "red_rescate/r1", None, None, reporte()),
     caso("sesión sin Google NO crea", "DENY", "create", "red_rescate/r1", PASSWORD_ONLY, None, reporte(publicado_por_uid="u-pass")),
