@@ -685,6 +685,16 @@ Un autor bloqueado **no puede publicar, editar ni reportar** (403 `cuenta_bloque
 
 La solución es no importarlo. El backend usa **`ClienteClaude`**, un cliente HTTPS mínimo sobre `requests` (`POST https://api.anthropic.com/v1/messages`, cabeceras `x-api-key` y `anthropic-version: 2023-06-01`) que conserva la forma `cliente.with_options(timeout=…, max_retries=1).messages.create(…)`, así que ni el chat ni la moderación cambiaron de código. Lo que garantiza: espera de conexión de 10 s y de lectura por llamada (chat 55 s, moderación 25 s); **un solo reintento como máximo** (`range(2)`), solo ante falta de respuesta, 408, 409, 429 o 5xx y esperando ≤ 4 s; no sigue redirecciones; la llave se limpia de BOM y espacios y **nunca** aparece en un mensaje de error; los errores salen como `ErrorClaude(mensaje, estado)`. `backend/requirements.txt` ya no lista `anthropic` (a propósito: si alguien lo vuelve a instalar y a importar, el arranque en frío vuelve a pasar de 40 s). Validado contra la API real (Haiku 4.5, Sonnet 4.6 y una llave falsa) y con 35 comprobaciones contra un servidor HTTP falso (forma de la petición, reintentos, `Retry-After`, errores, 16 llamadas desde 8 hilos…).
 
+**Medido después de quitar el SDK** (revisión `00033`, commit `fab06bd`, 2026-12-08; Chrome real contra el sitio publicado, con la instancia apagada sola por Cloud Run ~15 min después del despliegue —se comprobó con la señal `Handling signal: term` de gunicorn en los registros— y la barra diciendo «Despertando el servidor…»):
+
+| | Antes (`00032`, dormida ~5 h) | Después (`00033`, recién apagada) |
+|---|---|---|
+| `GET /precalentar` en frío | 43.4 s | **11.2 s** (el servidor midió 6.3 s de carga: Gemini 6.3 s · Firebase 5.0 s en paralelo · **Claude 0 ms**; el resto, ~5 s, es arrancar el contenedor, importar `app.py` y la red) |
+| Publicar un reporte con foto de 36.6 KB, clic → publicado, servidor dormido | 44.8 s | **12.7 s** (10.6 s esperando que despierte + 1.9 s de envío y revisión con IA real) |
+| Con el servidor despierto, clic → publicado | 1.0–1.6 s | **1.2 s** |
+
+Es **una sola medición en frío** (el tiempo de arranque varía con la carga de la región; repítela con `node tests/e2e/run_prod_ui.js` cuando el servicio lleve ≥ 15 min sin tráfico), pero con el servidor dormido publicar pasó de ~45 s (y de ~60 s antes de la 3.ª ronda) a ~13 s, y **ya no hay una espera de «casi un minuto»**. Lo que aún pesa en el arranque en frío son `google-genai` (~6–8 s) y `firebase-admin` (~5–7 s), que se cargan a la vez; si algún día se quiere bajar más, ese es el siguiente candidato (hablarle a Gemini y a Firestore por HTTPS directo, como ya se hizo con Claude), midiendo siempre con la instancia realmente dormida.
+
 **Una trampa que ya mordió una vez:** el entorno local usa Python 3.12 y la imagen (`backend/Dockerfile`) **3.11**. En 3.12 una f-string acepta barras invertidas y comillas repetidas dentro de las llaves; en 3.11 es un `SyntaxError` y el contenedor ni arranca. `tests/check_python_imagen.py` (parte de `run_all.py`, también en `--rapido`) lee la versión de `FROM python:X.Y` y avisa de esa sintaxis antes de desplegar.
 
 En la práctica el arranque ocurre mientras la persona escribe (el despertador se dispara en cuanto elige la foto o toca un campo), de modo que solo lo siente quien toca «Publicar» al instante.
