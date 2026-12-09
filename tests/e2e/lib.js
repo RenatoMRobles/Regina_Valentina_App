@@ -56,8 +56,27 @@ function startServer(fixedPort = 0) {
     });
 }
 
+/** Token de acceso de gcloud que se RENUEVA SOLO. Un token dura 1 hora y el que gcloud tiene guardado puede estar casi vencido cuando
+ *  arranca la prueba: una corrida larga (el E2E dura ~7 min) que cruza esa caducidad empieza a recibir 401 y su limpieza no puede borrar lo
+ *  que creó (2026-12-08: quedaron 24 reportes de prueba visibles en el feed público). Se usa como texto (`Bearer ${token}`): cada
+ *  conversión a cadena vuelve a pedirle el token a gcloud si el que tiene pasa de 60 s (gcloud devuelve el guardado mientras le quede vida
+ *  y renueva el suyo antes de que caduque). */
+class TokenGcloud {
+    constructor() { this._valor = null; this._pedido = 0; }
+    toString() {
+        if (!this._valor || Date.now() - this._pedido > 60000) {
+            this._valor = execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+            this._pedido = Date.now();
+        }
+        return this._valor;
+    }
+    valueOf() { return this.toString(); }
+    [Symbol.toPrimitive]() { return this.toString(); }
+}
 function gcloudToken() {
-    return execSync('gcloud auth print-access-token', { encoding: 'utf8', shell: true }).trim();
+    const token = new TokenGcloud();
+    token.toString();   // falla aquí, al arrancar, si gcloud no tiene sesión
+    return token;
 }
 
 async function fsRequest(method, urlPath, body, token) {
@@ -411,7 +430,8 @@ async function ensureFixtures(browser, dir) {
         const grande = Buffer.alloc(8 * 1024 * 1024 + 4096, 7); Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).copy(grande);
         fs.writeFileSync(path.join(dir, 'enorme.png'), grande);
     }
-    put('animado.gif', Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
+    // GIF de verdad animado: DOS cuadros de 1×1 px (negro y luego blanco). La Red solo acepta fotos fijas porque la IA mira el primer cuadro.
+    put('animado.gif', Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7', 'base64'));
 }
 
 /** Foto REAL de un gato para probar la moderación con IA de verdad (las dibujadas en canvas no sirven: la IA las juzga como lo que

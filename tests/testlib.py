@@ -7,6 +7,7 @@ Las credenciales salen de `gcloud auth print-access-token` (la sesión de quien 
 secretos en el repositorio. La clave web de Firebase de abajo es pública por diseño: es la misma que ya va en el
 frontend (frontend/rescate.html) y solo identifica el proyecto ante Firebase Auth.
 """
+import datetime
 import json
 import secrets
 import subprocess
@@ -24,6 +25,28 @@ def access_token():
     if not tok:
         raise RuntimeError('gcloud no devolvió token: ' + r.stderr[:200])
     return tok
+
+
+def credenciales_gcloud():
+    """Credenciales de Google para Firestore y Storage que se RENUEVAN SOLAS.
+
+    Un token de `gcloud` dura 1 hora y el que gcloud tiene guardado puede estar casi vencido cuando arranca la prueba. Con un
+    token fijo (`Credentials(token=...)`), una corrida de 10 minutos que cruza esa caducidad empieza a recibir 401 a la mitad y su
+    limpieza no puede borrar lo que creó (pasó el 2026-12-08: quedaron reportes de prueba en el feed público). Aquí se le vuelve a
+    pedir el token a gcloud cada ~75 s: gcloud devuelve el que tiene guardado mientras le quede vida y renueva el suyo antes de que
+    caduque.
+
+    El proyecto de cuota va DENTRO de las credenciales (`quota_project_id`) y NO en `ClientOptions(quota_project_id=...)`: esa
+    opción hace que google-auth cree una copia (`with_quota_project`) que pierde la renovación y vuelve a ser un token fijo."""
+    from google.oauth2.credentials import Credentials
+
+    def renovar(request=None, scopes=None):
+        # google-auth da un token por vencido 3 min 45 s antes de su fecha: con una fecha a 5 min se vuelve a pedir cada ~75 s
+        vence = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(minutes=5)
+        return access_token(), vence
+
+    token, vence = renovar()
+    return Credentials(token=token, expiry=vence, refresh_handler=renovar, quota_project_id=PROJECT)
 
 
 def admin_headers():
@@ -50,12 +73,8 @@ def _post_con_reintentos(url, intentos=4, **kw):
 
 
 def firestore_client():
-    from google.oauth2.credentials import Credentials
     from google.cloud import firestore
-    from google.api_core.client_options import ClientOptions
-    creds = Credentials(token=access_token())
-    return firestore.Client(project=PROJECT, credentials=creds,
-                            client_options=ClientOptions(quota_project_id=PROJECT))
+    return firestore.Client(project=PROJECT, credentials=credenciales_gcloud())
 
 
 class UsuarioAuth:

@@ -46,10 +46,7 @@ A._firestore_client = testlib.firestore_client()
 
 # Storage real, con las credenciales de gcloud (el backend de verdad usa la cuenta de servicio de Cloud Run)
 from google.cloud import storage as gcs  # noqa: E402
-from google.oauth2.credentials import Credentials  # noqa: E402
-from google.api_core.client_options import ClientOptions  # noqa: E402
-_cliente = gcs.Client(project=testlib.PROJECT, credentials=Credentials(token=testlib.access_token()),
-                      client_options=ClientOptions(quota_project_id=testlib.PROJECT))
+_cliente = gcs.Client(project=testlib.PROJECT, credentials=testlib.credenciales_gcloud())
 _cubeta = _cliente.bucket(A.FIREBASE_STORAGE_BUCKET)
 A.bucket_fotos = lambda: _cubeta
 

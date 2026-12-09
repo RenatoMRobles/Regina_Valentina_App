@@ -35,6 +35,9 @@ def main():
     py = sys.executable
     pasos = [
         ('Compilación estricta de backend/app.py', [py, '-W', 'error', '-m', 'py_compile', 'backend/app.py'], REPO, {}),
+        # Cloud Run corre el Python del Dockerfile (3.11) y aquí se programa con 3.12: lo que 3.12 acepta y 3.11 rechaza
+        # (barras invertidas o comillas repetidas dentro de las llaves de una f-string) tumbaría el servicio sin que py_compile avise.
+        ('Compatibilidad de backend/app.py con el Python de la imagen (backend/Dockerfile)', [py, 'tests/check_python_imagen.py'], REPO, {}),
     ]
     if node:
         pasos.append(('Sintaxis del JavaScript de index.html y rescate.html',

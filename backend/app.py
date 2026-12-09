@@ -1,6 +1,7 @@
 import os
 import copy
 import hmac
+import ipaddress
 import threading
 import urllib.parse
 import random
@@ -19,6 +20,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from html import escape as esc   # (no se importa el módulo: blog y panel usan una variable local llamada html)
+from types import SimpleNamespace
 from flask import Flask, request, jsonify, g, make_response
 from flask_cors import CORS
 from datetime import datetime, timedelta, timezone
@@ -65,8 +67,7 @@ if not _anthropic_key:
     print("[STARTUP WARN] ANTHROPIC_API_KEY no configurada. Claude no estará disponible.")
 else:
     print(f"[STARTUP OK] ANTHROPIC_API_KEY cargada ({len(_anthropic_key)} chars).")
-# El cliente de Anthropic no se crea aquí: ver claude_cliente(), más abajo. Importar su SDK tarda ~4 s en una
-# computadora normal y bastante más en un arranque en frío de Cloud Run: se carga la primera vez que se necesita.
+# El cliente de Claude no se crea aquí: ver claude_cliente(), más abajo (habla con la API por HTTPS, sin el SDK de Anthropic).
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PERSISTENCIA — Cloud Firestore (firebase-admin)
@@ -120,6 +121,13 @@ def iso_z(momento):
     if not momento:
         return None
     return momento.astimezone(timezone.utc).replace(tzinfo=None).isoformat() + 'Z'
+
+
+def cuerpo_json():
+    """Cuerpo JSON de la petición como diccionario. Un JSON que no sea un objeto (una lista, un texto, un número) o un cuerpo
+    ilegible se trata como vacío: la ruta responde con su aviso normal de «falta tal dato» y no con un error 500."""
+    datos = request.get_json(silent=True)
+    return datos if isinstance(datos, dict) else {}
 
 
 def firebase_app():
@@ -196,28 +204,127 @@ def gemini_generar(contenido, max_tokens=GEMINI_MAX_TOKENS):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  CLAUDE — SDK de Anthropic (cliente perezoso, con tope de tokens y de espera en cada llamada)
+#  CLAUDE — API de mensajes de Anthropic por HTTPS (sin su SDK), con tope de tokens y de espera en cada llamada
 # ══════════════════════════════════════════════════════════════════════════════
+# POR QUÉ NO SE USA EL SDK `anthropic`: la versión 2.x carga unos 3,700 módulos al importarse (3,000 solo de tipos). Medido:
+# 3.5 s en una computadora rápida y 37.5 s en un arranque en frío de Cloud Run (1 vCPU, imagen leída bajo demanda): el 90 %
+# de los ~42 s que tardaba en despertar el servidor, es decir, lo que esperaba quien publicaba un reporte. Las únicas dos
+# llamadas que hace la app (el chat y la moderación) son un POST /v1/messages sin streaming ni herramientas: este cliente
+# mínimo lo hace sobre `requests` (que la app ya tiene cargado) y conserva la misma interfaz que usaban las rutas,
+# `cliente.with_options(timeout=…, max_retries=…).messages.create(model=…, max_tokens=…, messages=[…])`, con una
+# respuesta cuyo `.content` trae bloques con `.type` y `.text`.
+CLAUDE_API_URL = PROTO + "api.anthropic.com/v1/messages"
+CLAUDE_API_VERSION = '2023-06-01'
 CLAUDE_TIMEOUT_CHAT_S = 55.0         # el chat espera como máximo ~110 s con su único reintento: por debajo de los 120 s de Cloud Run
 CLAUDE_TIMEOUT_MODERACION_S = 25.0   # la moderación nunca debe colgar la publicación de un reporte
+CLAUDE_TIMEOUT_CONEXION_S = 10.0     # abrir la conexión: si Anthropic no contesta ni eso, no tiene caso esperar más
+CLAUDE_REINTENTO_MAX_ESPERA_S = 4.0  # espera máxima entre el intento y su único reintento (si pide más, se rinde y no reintenta)
 _claude_cliente = None
 
 
+class ErrorClaude(Exception):
+    """Falla al llamar a la API de Claude. `estado` es el código HTTP (None si ni siquiera hubo respuesta). El mensaje
+    nunca incluye la llave: solo el código y lo que contestó la API."""
+
+    def __init__(self, mensaje, estado=None):
+        super().__init__(mensaje)
+        self.estado = estado
+
+
+class _MensajesClaude:
+    def __init__(self, cliente):
+        self._cliente = cliente
+
+    def create(self, **cuerpo):
+        """POST /v1/messages con `cuerpo` tal cual (model, max_tokens, messages, system…). Devuelve un objeto con
+        `.content` (lista de bloques con `.type` y `.text`), `.stop_reason` y `.usage`."""
+        return self._cliente._enviar(cuerpo)
+
+
+class ClienteClaude:
+    """Cliente mínimo de la API de mensajes de Anthropic: solo lo que usa la app. Cada llamada lleva su tope de espera
+    (`timeout`, por conexión y por lectura) y como máximo UN reintento (`max_retries` nunca pasa de 1), solo ante fallas
+    pasajeras (sin respuesta, 408, 409, 429 y 5xx); un 400/401/403/404 no se reintenta jamás. Nunca hay bucles sin fin."""
+
+    def __init__(self, llave, timeout=CLAUDE_TIMEOUT_CHAT_S, max_retries=1, sesion=None):
+        # Las llaves guardadas desde Windows pueden traer un BOM o un salto de línea (rompen la cabecera): se limpian.
+        self._llave = (llave or '').replace(chr(0xFEFF), '').strip()
+        self._timeout = timeout
+        # Tope DURO de un reintento, pida lo que pida quien llame (un reintento puede duplicar el cobro de una respuesta larga)
+        self._max_retries = min(1, max(0, int(max_retries)))
+        self._sesion = sesion or requests.Session()
+        self.messages = _MensajesClaude(self)
+
+    def with_options(self, timeout=None, max_retries=None):
+        """Copia con otro tope de espera y/o de reintentos (comparte la sesión HTTP y su conexión abierta)."""
+        return ClienteClaude(self._llave, self._timeout if timeout is None else timeout,
+                             self._max_retries if max_retries is None else max_retries, self._sesion)
+
+    @staticmethod
+    def _detalle(resp):
+        """Texto breve del error que devolvió la API (su `error.type` y `error.message`), sin datos sensibles."""
+        try:
+            error = (resp.json() or {}).get('error') or {}
+            texto = f"{error.get('type') or 'error'}: {error.get('message') or ''}"
+        except Exception:
+            texto = resp.text or ''
+        limpio = re.sub(r'\s+', ' ', str(texto)).strip()[:300]   # (fuera de la f-string: Python 3.11, el de la imagen, no admite barras invertidas dentro de las llaves)
+        return f"Claude respondió {resp.status_code}: {limpio}"
+
+    @staticmethod
+    def _respuesta(resp):
+        try:
+            datos = resp.json()
+            bloques = [SimpleNamespace(type=b.get('type'), text=b.get('text') or '') for b in (datos.get('content') or [])]
+        except Exception:
+            raise ErrorClaude('Claude devolvió una respuesta que no es un mensaje válido', resp.status_code)
+        return SimpleNamespace(content=bloques, stop_reason=datos.get('stop_reason'), usage=datos.get('usage'),
+                               model=datos.get('model'), id=datos.get('id'))
+
+    def _enviar(self, cuerpo):
+        cabeceras = {'x-api-key': self._llave, 'anthropic-version': CLAUDE_API_VERSION, 'content-type': 'application/json'}
+        carga = json.dumps(cuerpo).encode('utf-8')
+        falla = None
+        for intento in range(2):   # un intento y, como mucho, un reintento: la cota es una constante, no depende de nadie
+            espera = None
+            try:
+                # Sin seguir redirecciones: `requests` no quita la cabecera x-api-key al saltar a otro dominio
+                resp = self._sesion.post(CLAUDE_API_URL, headers=cabeceras, data=carga, allow_redirects=False,
+                                         timeout=(CLAUDE_TIMEOUT_CONEXION_S, self._timeout))
+            except requests.RequestException as err:   # sin respuesta: red caída, conexión cortada o espera agotada
+                falla = ErrorClaude(f'sin respuesta de la API de Claude ({type(err).__name__})')
+            else:
+                if 200 <= resp.status_code < 300:
+                    return self._respuesta(resp)
+                falla = ErrorClaude(self._detalle(resp), resp.status_code)
+                if not (resp.status_code in (408, 409, 429) or resp.status_code >= 500):
+                    break   # un error de la petición (400, 401, 403, 404…) no se arregla repitiéndola
+                try:
+                    espera = float(resp.headers.get('retry-after') or 0) or None
+                except ValueError:
+                    espera = None
+            if intento >= self._max_retries:
+                break   # no quedan reintentos (con max_retries=0 el único intento es el primero)
+            espera = espera if espera is not None else 0.5 * (2 ** intento) + random.uniform(0, 0.25)
+            if espera > CLAUDE_REINTENTO_MAX_ESPERA_S:
+                break   # la API pide esperar más de lo razonable: un reintento ahora solo gastaría otra consulta
+            time.sleep(espera)
+        raise falla
+
+
 def claude_disponible():
-    """¿Hay llave de Anthropic? (no importa el SDK: sirve para decidir sin pagar su tiempo de carga)."""
+    """¿Hay llave de Anthropic? (no crea ningún cliente: sirve para decidir sin pagar nada)."""
     return bool(_anthropic_key)
 
 
 def claude_cliente():
-    """Cliente de Anthropic, o None si no hay llave. El SDK se importa y se crea la primera vez que alguna ruta lo
-    necesita, no al arrancar: así las peticiones que no usan Claude (el preflight de CORS, el feed, el precalentado)
-    no pagan esos ~4 s, que en un arranque en frío de Cloud Run se multiplican."""
+    """Cliente de la API de Claude, o None si no hay llave. Es ligero (no importa ningún SDK): se crea la primera vez que
+    alguna ruta lo necesita y la sesión HTTP reutiliza la conexión entre llamadas."""
     global _claude_cliente
     if _claude_cliente is None and _anthropic_key:
         with _claude_lock:
             if _claude_cliente is None:
-                import anthropic
-                _claude_cliente = anthropic.Anthropic(api_key=_anthropic_key)
+                _claude_cliente = ClienteClaude(_anthropic_key)
     return _claude_cliente
 
 
@@ -517,7 +624,11 @@ class LimiteDeFrecuencia:
         for clave in [k for k, cola in self._eventos.items() if not cola or ahora_m - cola[-1] > 86400]:
             del self._eventos[clave]
         if len(self._eventos) >= self._max_claves:
-            self._eventos.clear()   # ni así hay espacio (ataque masivo): se prefiere perder la cuenta a crecer sin fin
+            # Ni así hay espacio (ataque masivo): se sueltan solo las cuentas MÁS ANTIGUAS (el 10 %), no todas. Vaciar todo dejaba a
+            # quien inundara de claves nuevas poner a cero los contadores de los demás (el chat, las publicaciones...).
+            por_antiguedad = sorted(self._eventos, key=lambda k: self._eventos[k][-1] if self._eventos[k] else 0.0)
+            for clave in por_antiguedad[:max(1, self._max_claves // 10)]:
+                del self._eventos[clave]
 
     def reiniciar(self):
         with self._lock:
@@ -531,7 +642,21 @@ def ip_cliente():
     """IP del visitante. Cloud Run (Google Front End) AÑADE la IP real al final de X-Forwarded-For: lo que venga antes
     lo puede escribir el propio cliente, así que se toma la última."""
     partes = [p.strip() for p in request.headers.get('X-Forwarded-For', '').split(',') if p.strip()]
-    return partes[-1] if partes else (request.remote_addr or 'desconocida')
+    return _agrupar_ip(partes[-1] if partes else (request.remote_addr or 'desconocida'))
+
+
+def _agrupar_ip(ip):
+    """Una conexión IPv6 recibe un bloque /64 entero (18 trillones de direcciones): contar cada dirección dejaría a un solo
+    visitante rotar de IP sin tope y llenar la memoria del límite. Las IPv6 se cuentan por su prefijo /64; las IPv4 tal cual."""
+    try:
+        direccion = ipaddress.ip_address(ip.split('%')[0])
+    except ValueError:
+        return ip[:64]
+    if direccion.version == 6:
+        if direccion.ipv4_mapped:                       # ::ffff:1.2.3.4 es una IPv4 escrita en formato IPv6
+            return str(direccion.ipv4_mapped)
+        return str(ipaddress.ip_network((direccion, 64), strict=False))
+    return str(direccion)
 
 
 def _texto_espera(segundos):
@@ -793,7 +918,7 @@ def registro_google():
     """Alta o actualización de la cuenta con la sesión de Google: uid y correo salen del ID token, no del cuerpo."""
     try:
         sesion = g.sesion
-        data = request.get_json(silent=True) or {}
+        data = cuerpo_json()
         # El nombre viaja firmado en el token de Google; el del cuerpo solo es respaldo
         nombre = limpiar_nombre(sesion['nombre'] or data.get('nombre'))
         user = cargar_usuario(sesion['uid'], sesion, crear=True)
@@ -1017,7 +1142,7 @@ def canjear_codigo_atomico(uid, codigo):
 @limitar('canje', (10, 600), (40, 86400))   # también frena el adivinar códigos a fuerza bruta
 def canjear_codigo():
     try:
-        data = request.get_json(silent=True) or {}
+        data = cuerpo_json()
         codigo = str(data.get('codigo', '')).strip().upper()
         if not codigo_valido(codigo):
             return jsonify({'error': '🛑 Código inválido o expirado.'}), 404
@@ -1044,7 +1169,7 @@ def canjear_codigo():
 @app.route('/admin/crear_codigo', methods=['POST'])
 @requiere_admin
 def admin_crear_codigo():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     codigo = str(data.get('codigo', '')).strip().upper()
     try: dias = int(data.get('dias')) if data.get('dias') else 30
     except (TypeError, ValueError): dias = 30
@@ -1171,7 +1296,7 @@ def reclamar_racha():
 @app.route('/admin/hacer_premium', methods=['POST'])
 @requiere_admin
 def admin_hacer_premium():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     target = cargar_usuario(data.get('target_user_id'))
     if not target:
         return jsonify({'error': 'No encontrado'}), 404
@@ -1187,7 +1312,7 @@ def admin_hacer_premium():
 @app.route('/admin/banear', methods=['POST'])
 @requiere_admin
 def admin_banear():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     target = cargar_usuario(data.get('target_user_id'))
     if not target:
         return jsonify({'error': 'No encontrado'}), 404
@@ -1200,7 +1325,7 @@ def admin_banear():
 @app.route('/admin/desbanear', methods=['POST'])
 @requiere_admin
 def admin_desbanear():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     target = cargar_usuario(data.get('target_user_id'))
     if not target:
         return jsonify({'error': 'No encontrado'}), 404
@@ -1231,7 +1356,7 @@ def admin_purgar_fantasmas():
 @app.route('/admin/borrar_articulo', methods=['POST'])
 @requiere_admin
 def admin_borrar_articulo():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     slug = str(data.get('post_id') or '').strip()   # el id del artículo es su slug
     if not id_valido(slug):
         return jsonify({'error': 'No encontrado'}), 404
@@ -1277,7 +1402,7 @@ def publicar_articulo(titulo, contenido_html):
 @requiere_admin
 @limitar('articulo', (3, 60), (20, 3600))   # cada llamada es una generación larga con Gemini
 def generar_articulo():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     tema = str(data.get('tema') or 'un consejo')[:300]
     prompt_blog = f"Eres Regina Valentina, Experta en Animales del Norte de México. Escribe un artículo persuasivo (aprox 400 palabras) sobre: {tema}. Usa formato HTML básico. Empieza con anécdota. Pon título con <h2>. Cero acento de España."
     try:
@@ -1305,7 +1430,7 @@ def autopiloto_autorizado(data):
 @app.route('/admin/autopiloto_blog', methods=['POST'])
 @limitar('autopiloto', (3, 600), (12, 86400), por='ip')   # cada llamada autorizada es una generación con Gemini
 def autopiloto_blog():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     if not autopiloto_autorizado(data): return jsonify({'error': '🛑 Llave Denegada'}), 403
     prompt_tendencias = """Eres Regina Valentina. Escribe un artículo de blog sobre una tendencia actual de mascotas (aprox 350 palabras). Empieza con una anécdota. Usa formato HTML básico. El título principal debe estar envuelto en <h2>."""
     try:
@@ -1701,7 +1826,7 @@ MAX_CARACTERES_MENSAJE = 4000   # tope de un mensaje del chat: va completo al mo
 @limitar('chat', (12, 60), (150, 3600))
 def chat():
     try:
-        data = request.get_json(silent=True) or {}
+        data = cuerpo_json()
         user_message = data.get('message', '')
         if not user_message: return jsonify({'error': 'Faltan datos'}), 400
         if not isinstance(user_message, str) or len(user_message) > MAX_CARACTERES_MENSAJE:
@@ -1905,7 +2030,7 @@ def chat():
 @requiere_sesion   # consume un generador de imágenes externo: solo con sesión de Firebase válida (ID token)
 @limitar('ilustrar', (4, 60), (30, 3600))
 def ilustrar():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     texto = str(data.get('texto') or '')[:200]
     try:
         prompt = urllib.parse.quote(f"Realistic high-quality photo dog training: {texto}")
@@ -1936,7 +2061,7 @@ def get_payment_links():
 @app.route('/feedback', methods=['POST'])
 @limitar('feedback', (5, 600), (20, 86400), por='ip')   # ruta pública que escribe en Firestore: tope por IP
 def guardar_feedback():
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     mensaje = str(data.get('mensaje', '')).strip()[:2000]
     if not mensaje:
         return jsonify({'error': 'Escribe tu mensaje.'}), 400
@@ -2015,6 +2140,13 @@ PROMPT_MODERACION = (
 )
 
 
+def texto_para_moderar(texto, maximo=1500):
+    """El texto del reporte viaja entre <reporte> y </reporte> como DATO. Se le cambian los ángulos < > por ‹ › para que quien
+    lo escribió no pueda cerrar la etiqueta desde su propia descripción y colar órdenes fuera del bloque de datos. Solo afecta
+    a la copia que lee la IA: el texto guardado y publicado no cambia."""
+    return str(texto or '')[:maximo].replace('<', '‹').replace('>', '›')
+
+
 def moderar_texto(texto):
     """Revisa el texto de un reporte con Claude Haiku. Devuelve un dict con `approved`, `motivo_ia`,
     `estado_moderacion` ('publicado' | 'cuarentena') y `moderado`.
@@ -2029,13 +2161,14 @@ def moderar_texto(texto):
     if not claude_disponible():
         print("[MODERATE] Claude no disponible (sin llave de Anthropic) — se deja pasar sin revisar.")
         return sin_revisar
+    crudo = ''
     try:
         # Con tope de espera y un solo reintento: la moderación nunca debe colgar la publicación de un reporte
         respuesta = claude_cliente().with_options(timeout=CLAUDE_TIMEOUT_MODERACION_S, max_retries=1).messages.create(
             model="claude-haiku-4-5-20251001",
             max_tokens=200,
             system=PROMPT_MODERACION,
-            messages=[{"role": "user", "content": f"Analiza este reporte:\n\n<reporte>\n{texto[:1500]}\n</reporte>"}]
+            messages=[{"role": "user", "content": f"Analiza este reporte:\n\n<reporte>\n{texto_para_moderar(texto)}\n</reporte>"}]
         )
         crudo = respuesta.content[0].text.strip().replace('```json', '').replace('```', '').strip()
         resultado = json.loads(crudo)
@@ -2049,6 +2182,13 @@ def moderar_texto(texto):
         return {'approved': aprobado, 'motivo_ia': motivo,
                 'estado_moderacion': 'publicado' if aprobado else 'cuarentena', 'moderado': True}
     except json.JSONDecodeError:
+        # Una respuesta cortada por el tope de tokens que YA decía «no aprobado» no se deja pasar: bloquear no necesita el resto
+        if re.search(r'"aprobado"\s*:\s*false', crudo, re.IGNORECASE):
+            parcial = re.search(r'"motivo"\s*:\s*"([^"]*)', crudo)
+            motivo = _frase(parcial.group(1), 600) if parcial else ''
+            print("[MODERATE] Respuesta cortada que ya decía «no aprobado» — va a cuarentena.")
+            return {'approved': False, 'motivo_ia': motivo or 'La IA marcó este texto como no apto (su respuesta llegó incompleta).',
+                    'estado_moderacion': 'cuarentena', 'moderado': True}
         print("[MODERATE] Respuesta que no es JSON — se deja pasar sin revisar.")
         return sin_revisar
     except Exception as e:
@@ -2160,7 +2300,7 @@ def moderar_texto_y_foto(texto, foto):
         respuesta = gemini_cliente().models.generate_content(
             model=nombre_modelo,
             contents=[types.Part.from_bytes(data=datos, mime_type=tipo),
-                      f"Revisa este reporte y su foto:\n\n<reporte>\n{texto[:1500]}\n</reporte>"],
+                      f"Revisa este reporte y su foto:\n\n<reporte>\n{texto_para_moderar(texto)}\n</reporte>"],
             config=types.GenerateContentConfig(
                 system_instruction=PROMPT_MODERACION_FOTO,
                 response_mime_type='application/json',
@@ -2243,7 +2383,7 @@ def moderar_reporte(campos, foto=None, revisar_texto=True):
 @limitar('moderate', (6, 60), (60, 3600))
 def moderate_content():
     """Moderación de texto bajo demanda (la Red de Rescate ya modera en el servidor al crear y editar reportes)."""
-    data = request.get_json(silent=True) or {}
+    data = cuerpo_json()
     r = moderar_texto(str(data.get('text') or ''))
     return jsonify({'approved': r['approved'], 'motivo_ia': r['motivo_ia'],
                     'estado_moderacion': r['estado_moderacion'], 'moderado': r['moderado']})
@@ -2399,6 +2539,73 @@ def datos_de_peticion():
     return request.form.to_dict()
 
 
+def _saltar_subbloques(datos, pos):
+    """Posición tras los sub-bloques de un GIF (cada uno empieza con su tamaño; el de tamaño 0 los cierra), o None si se corta."""
+    while pos < len(datos):
+        tamano = datos[pos]
+        pos += 1
+        if tamano == 0:
+            return pos
+        pos += tamano
+    return None
+
+
+def _cuadros_de_gif(datos):
+    """Cuántos cuadros tiene un GIF (recorre sus bloques, sin decodificar nada) o None si la estructura no es válida.
+    Se detiene en cuanto cuenta el segundo: con eso ya sabe que es animado."""
+    n = len(datos)
+    if n < 14 or datos[:6] not in (b'GIF87a', b'GIF89a'):
+        return None
+    pos = 13
+    if datos[10] & 0x80:                       # tabla de colores global
+        pos += 3 * (2 << (datos[10] & 7))
+    cuadros = 0
+    while pos < n:
+        bloque = datos[pos]
+        pos += 1
+        if bloque == 0x3B:                     # fin del archivo
+            return cuadros
+        if bloque == 0x21:                     # extensión (comentario, control de gráfico, texto, aplicación)
+            pos = _saltar_subbloques(datos, pos + 1)
+        elif bloque == 0x2C:                   # un cuadro
+            if pos + 9 > n:
+                return None
+            empaquetado = datos[pos + 8]
+            pos += 9
+            if empaquetado & 0x80:             # tabla de colores local
+                pos += 3 * (2 << (empaquetado & 7))
+            pos = _saltar_subbloques(datos, pos + 1)   # +1: el tamaño mínimo del código LZW
+            cuadros += 1
+            if cuadros > 1:
+                return cuadros
+        else:
+            return None
+        if pos is None:
+            return None
+    return None                                # sin marca de fin: archivo cortado
+
+
+def estado_de_cuadros(datos, tipo):
+    """'fija' (un solo cuadro), 'animada' (varios) o 'ilegible'. Gemini solo mira el PRIMER cuadro de una imagen animada
+    (comprobado con la API real: un GIF de dos cuadros, negro y luego blanco, lo describió como «completamente negro»), así
+    que una imagen animada escondería cuadros que nadie revisó y que el navegador sí reproduce. Se rechaza lo animado."""
+    if tipo == 'image/gif':
+        cuadros = _cuadros_de_gif(datos)
+        return 'ilegible' if cuadros is None or cuadros < 1 else ('animada' if cuadros > 1 else 'fija')
+    if tipo == 'image/webp':      # la bandera de animación es el bit 1 de VP8X (el primer bloque de un WEBP con extensiones)
+        return 'animada' if datos[12:16] == b'VP8X' and len(datos) > 20 and datos[20] & 0x02 else 'fija'
+    if tipo == 'image/png':       # APNG: el bloque acTL va antes de los datos (IDAT)
+        pos = 8
+        while pos + 8 <= len(datos):
+            largo, nombre = int.from_bytes(datos[pos:pos + 4], 'big'), datos[pos + 4:pos + 8]
+            if nombre == b'acTL':
+                return 'animada'
+            if nombre in (b'IDAT', b'IEND'):
+                break
+            pos += 12 + largo
+    return 'fija'
+
+
 def leer_foto_peticion():
     """Foto opcional del reporte: el archivo `foto` del formulario. Devuelve (bytes, tipo) o None si no mandó ninguna."""
     archivo = request.files.get('foto')
@@ -2412,6 +2619,12 @@ def leer_foto_peticion():
     tipo = tipo_de_imagen(datos)
     if not tipo:
         raise ErrorRescate('La foto no es válida. Usa una imagen JPG, PNG, WEBP o GIF.', 415, 'foto_invalida')
+    cuadros = estado_de_cuadros(datos, tipo)
+    if cuadros == 'animada':
+        raise ErrorRescate('Las fotos animadas no se pueden publicar (la revisión solo mira el primer cuadro). '
+                           'Elige una foto fija: JPG, PNG o un GIF sin animación.', 415, 'foto_animada')
+    if cuadros == 'ilegible':
+        raise ErrorRescate('No pude leer ese GIF. Elige una foto JPG o PNG.', 415, 'foto_invalida')
     return datos, tipo
 
 
@@ -2553,11 +2766,26 @@ def campos_de_moderacion(moderacion, momento):
     return campos
 
 
-def moderacion_en_edicion(actual, moderacion):
+def moderacion_en_edicion(actual, moderacion, foto_revisada_ahora=False, foto_quitada=False):
     """Campos que deja la revisión de IA al EDITAR un reporte. Una cuarentena por denuncias o por bloqueo del autor solo la
-    levanta la administración: editar el texto o la foto no la salta (aunque la IA apruebe lo nuevo)."""
-    if actual.get('estado_moderacion') == 'cuarentena' and actual.get('origen_cuarentena') in ('denuncias', 'autor_bloqueado'):
-        return {'moderado': moderacion['moderado']}
+    levanta la administración: editar el texto o la foto no la salta (aunque la IA apruebe lo nuevo).
+
+    Una cuarentena de la IA solo la levanta una edición que vuelva a revisar TODO lo que la sostenía. Si el reporte tiene una
+    foto guardada y esta edición no la cambió ni la quitó (por ejemplo, solo se retocó una letra del texto), esa foto sigue
+    siendo la que la IA retuvo: aprobar solo el texto nuevo publicaría la foto retenida. Queda en cuarentena para la
+    administración (que la ve en el panel) o hasta que se suba una foto nueva, que sí se revisa junto con el texto."""
+    if actual.get('estado_moderacion') == 'cuarentena':
+        if actual.get('origen_cuarentena') in ('denuncias', 'autor_bloqueado'):
+            return {'moderado': moderacion['moderado']}
+        if actual.get('foto_url') and not foto_revisada_ahora and not foto_quitada:
+            # Sigue en cuarentena. No se toca `moderado` (la foto sigue como la dejó su revisión) ni la fecha de cuarentena.
+            if moderacion['estado_moderacion'] == 'publicado':
+                return {}
+            # El texto nuevo TAMBIÉN lo bloquea la IA: se suma a la explicación anterior para que la administración no pierda
+            # de vista por qué se retuvo la foto (y una edición repetida no hace crecer la nota).
+            previo = str(actual.get('motivo_ia') or '').split(' | Texto tras editar:')[0].strip()[:380]
+            nuevo = str(moderacion.get('motivo_ia') or '').strip()
+            return {'motivo_ia': ' | '.join(p for p in (previo, f'Texto tras editar: {nuevo}' if nuevo else '') if p)[:600]}
     from google.cloud import firestore as gcf
     campos = {'estado_moderacion': moderacion['estado_moderacion'], 'motivo_ia': moderacion['motivo_ia'],
               'aprobado': moderacion['approved'], 'moderado': moderacion['moderado']}
@@ -2639,8 +2867,11 @@ def aprobar_reporte_atomico(reporte_id, admin_uid):
         momento = ahora()
         # El documento del reporte es PÚBLICO una vez publicado: solo lleva marcas sin datos personales (ni correo ni uid de
         # quien aprobó). Quién aprobó queda en el resumen de denuncias (solo servidor) y en el log.
+        # `motivo_ia` (el análisis de la IA: «extorsión», «foto incoherente»…) también se limpia: es una nota interna para la
+        # administración, y en un reporte ya publicado cualquiera podría leerla junto al nombre de su autor. Queda en el log.
         tx.update(ref_rep, {'estado_moderacion': 'publicado', 'aprobado': True, 'aprobado_por': 'administrador',
                             'aprobado_en': momento, 'revisado_por_admin': True, 'revisado_en': momento,
+                            'motivo_ia': None,
                             'origen_cuarentena': gcf.DELETE_FIELD, 'cuarentena_en': gcf.DELETE_FIELD,
                             'resumen_denuncias': gcf.DELETE_FIELD, 'denuncias_total': gcf.DELETE_FIELD,
                             'denuncias_motivos': gcf.DELETE_FIELD})
@@ -2751,6 +2982,13 @@ def rescate_crear():
     # Gemini revisa texto + foto en una sola llamada mientras la foto se sube a Storage (las dos esperas se solapan).
     moderacion, objeto, foto_url = revisar_y_guardar_foto(ref.id, campos, foto)
 
+    try:
+        verificar_no_bloqueado(sesion['uid'])   # la revisión con IA tarda: si bloquearon al autor mientras tanto, se detiene aquí
+    except ErrorRescate:
+        if objeto:
+            borrar_foto_sin_fallar(objeto)
+        raise
+
     momento = ahora()
     reporte = {
         'id': ref.id,
@@ -2813,19 +3051,32 @@ def rescate_editar(reporte_id):
     # conserva el estado de moderación que ya tenía y el reporte queda marcado como no moderado; una FOTO que no se pudo
     # revisar nunca se publica: va a cuarentena con la explicación.
     objeto = None
-    if foto or any(k in cambios for k in LIMITES_RESCATE):
+    foto_quitada = quitar_foto and not foto and bool(actual.get('foto_url'))
+    texto_cambio = any(k in cambios for k in LIMITES_RESCATE)
+    # Un reporte retenido por la IA solo sale de la cuarentena con una revisión nueva de TODO lo que lo sostenía. Si la edición
+    # sube una foto nueva o quita la foto, también se revisa el texto guardado aunque no cambiara (lo retenido pudo ser el
+    # texto); si solo cambia el texto, la foto guardada no se vuelve a mirar y el reporte sigue en cuarentena
+    # (moderacion_en_edicion). Uno ya publicado, con foto nueva, tenía su texto revisado y no se vuelve a pagar esa consulta.
+    retenido_por_ia = actual.get('estado_moderacion') == 'cuarentena' and actual.get('origen_cuarentena') not in ('denuncias', 'autor_bloqueado')
+    if foto or texto_cambio or (foto_quitada and retenido_por_ia):
         final = {k: cambios.get(k, actual.get(k) or '') for k in (*LIMITES_RESCATE, 'especie')}
-        texto_cambio = any(k in cambios for k in LIMITES_RESCATE)
-        moderacion, objeto, nueva_url = revisar_y_guardar_foto(reporte_id, final, foto, revisar_texto=texto_cambio)
+        moderacion, objeto, nueva_url = revisar_y_guardar_foto(reporte_id, final, foto, revisar_texto=texto_cambio or (retenido_por_ia and (bool(foto) or foto_quitada)))
         if objeto:
             cambios['foto_url'] = nueva_url
         if moderacion['moderado'] or moderacion['estado_moderacion'] == 'cuarentena':
-            cambios.update(moderacion_en_edicion(actual, moderacion))
+            cambios.update(moderacion_en_edicion(actual, moderacion, foto_revisada_ahora=bool(objeto), foto_quitada=foto_quitada))
         else:
             cambios['moderado'] = False
-    if quitar_foto and not foto and actual.get('foto_url'):
+    if foto_quitada:
         cambios['foto_url'] = None
 
+    if not como_admin:
+        try:
+            verificar_no_bloqueado(g.sesion['uid'])   # la revisión con IA tarda: si bloquearon al autor mientras tanto, se detiene aquí
+        except ErrorRescate:
+            if objeto:
+                borrar_foto_sin_fallar(objeto)
+            raise
     cambios['editado_en'] = ahora()
     cambios['editado_por'] = 'administrador' if como_admin else 'autor'
     try:
@@ -2893,6 +3144,8 @@ def rescate_aprobar(reporte_id):
     actual = aprobar_reporte_atomico(reporte_id, g.sesion['uid'])
     if actual is None:
         raise ErrorRescate('Ese reporte ya no existe.', 404, 'no_existe')
+    print(f"[RESCATE] Reporte aprobado id={reporte_id} por admin uid={g.sesion['uid']} "
+          f"(retenido por: {actual.get('origen_cuarentena') or 'ya estaba publicado'}; análisis previo: {_frase(actual.get('motivo_ia'), 200) or '—'})")
     return jsonify({'ok': True, **resumen_reporte(reporte_id, actual)})
 
 
@@ -2949,14 +3202,19 @@ def rescate_bloquear():
     motivo = limpiar_texto_reporte(datos.get('motivo'), una_linea=True)[:200] or 'Bloqueado por la administración.'
     nombre = limpiar_nombre(datos.get('nombre')) or (cuenta.nombre if cuenta and cuenta.nombre else None) or 'Autor'
 
+    # El bloqueo se escribe PRIMERO y luego se ocultan o borran sus reportes: así una publicación que ya iba en camino (revisándose
+    # con la IA) topa con el bloqueo en su última comprobación, y si ocultar o borrar falla a medias el autor ya quedó bloqueado
+    # (repetir la orden termina el trabajo).
+    ref_bloqueo = fs().collection(COL_BLOQUEADOS).document(uid)
+    ref_bloqueo.set({'uid': uid, 'nombre': nombre, 'motivo': motivo, 'accion': accion, 'reportes_afectados': 0,
+                     'bloqueado_por_uid': g.sesion['uid'], 'bloqueado_en': ahora()})
     afectados, hay_mas = 0, False
     if accion == 'ocultar':
         afectados, hay_mas = ocultar_reportes_de_autor(uid)
     elif accion == 'eliminar':
         afectados, hay_mas = eliminar_reportes_de_autor(uid)
-    fs().collection(COL_BLOQUEADOS).document(uid).set({
-        'uid': uid, 'nombre': nombre, 'motivo': motivo, 'accion': accion, 'reportes_afectados': afectados,
-        'bloqueado_por_uid': g.sesion['uid'], 'bloqueado_en': ahora()})
+    if afectados:
+        ref_bloqueo.update({'reportes_afectados': afectados})
     print(f"[RESCATE] Autor bloqueado uid={uid} accion={accion} reportes_afectados={afectados} hay_mas={hay_mas}")
     return jsonify({'ok': True, 'uid': uid, 'accion': accion, 'reportes_afectados': afectados, 'quedan_reportes': hay_mas})
 

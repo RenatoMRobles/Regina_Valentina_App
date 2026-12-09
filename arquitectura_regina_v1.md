@@ -45,6 +45,22 @@
 | Pruebas | Fuera del repositorio | **`tests/`** versionado, con un solo comando: `python tests/run_all.py` (§7.6) |
 | Secreto de la voz (TTS) | Versión 3 (con BOM) todavía habilitada | La versión 3 quedó **deshabilitada**; la 4 (limpia) es la única activa |
 
+### Qué cambió en la cuarta ronda (2026-12-08: arranque en frío real, revisión independiente y fotos animadas)
+
+| Tema | Antes | Ahora |
+|------|-------|-------|
+| Arranque en frío | Medido con la instancia dormida, `import anthropic` (3 756 módulos) tardaba **37.5 s** en un contenedor frío: `GET /precalentar` 43.4 s y publicar con foto 44.8 s (las cifras de la ronda anterior se tomaron «en tibio») | Claude se llama por **HTTPS directo** (`ClienteClaude`, sin SDK; un solo reintento, tiempos y tope de 4 s de espera). `anthropic` salió de `requirements.txt` (§6.9) |
+| Python 3.11 de la imagen vs 3.12 local | Una f-string con barras invertidas dentro de las llaves compila en 3.12 y rompe el contenedor en 3.11 | `tests/check_python_imagen.py` lo detecta antes de desplegar (§7.6) |
+| Cuarentena de la IA al editar | Cambiar una letra del texto de un reporte retenido por su **foto** lo publicaba con la foto retenida; y al revés, cambiar solo la foto de uno retenido por su **texto** | La edición debe revisar **todo** lo que lo sostenía; si conserva la foto sin cambiarla, el texto solo no lo libera (§6.3) |
+| Análisis de la IA tras aprobar | `motivo_ia` quedaba en el documento público | Se borra al aprobar (§6.6) |
+| Texto que ve la IA | El autor podía cerrar la etiqueta `</reporte>` desde su descripción; una respuesta cortada que ya decía «no aprobado» se dejaba pasar | Se neutralizan `<` y `>` en la copia que lee la IA; una respuesta cortada que ya decía «no aprobado» va a cuarentena (§6.3) |
+| Fotos animadas | Gemini solo mira el **primer cuadro**: un GIF animado con un primer cuadro inocente se publicaba | El servidor rechaza GIF, WEBP y APNG animados (415 `foto_animada`); el navegador convierte los GIF en foto fija (§6.3, §6.9) |
+| Bloquear un autor | El bloqueo se escribía al final, y una publicación que ya iba en camino lo esquivaba | Se escribe primero y creación y edición lo vuelven a comprobar antes de guardar (§6.8) |
+| Panel de auditoría | La administración aprobaba o borraba fotos sin verlas | Miniatura **difuminada** en cada ficha, que se revela con un toque (§6.6) |
+| Límite de frecuencia | Al llenarse vaciaba todos los contadores; cada IPv6 contaba aparte | Suelta solo el 10 % más antiguo; las IPv6 cuentan por bloque /64 (§4.5) |
+| Otros | `/moderate` con un cuerpo JSON que no era un objeto daba 500; dos teléfonos en el contacto fabricaban un número de WhatsApp falso | 200 sin gastar IA; el WhatsApp usa el primer número del texto |
+| Pruebas: credenciales y limpieza | Las pruebas pedían UN token de `gcloud` al arrancar; una corrida que cruzaba su caducidad recibía 401, no podía limpiar y dejó **24 reportes de prueba visibles en el feed público** mientras el resumen decía «290/290» | Credenciales que se renuevan solas (Python y Node) y un fallo de limpieza o de su verificación cuenta como **falla** (§7.6). Los reportes de prueba se borraron al detectarlo |
+
 ---
 
 ## 1. Visión General del Ecosistema
@@ -98,8 +114,8 @@ Regina_Valentina_App/
 │   └── ReginaValentinaRostro.png   ← Foto de Regina (og:image, branding)
 │
 ├── backend/
-│   ├── app.py                       ← Servidor Flask completo (~2 980 líneas) incl. Firestore, el CRUD de la Red de Rescate, denuncias, bloqueos, moderación multimodal y el control de frecuencia
-│   ├── requirements.txt             ← 46 líneas de dependencias (fijadas, salvo gunicorn y anthropic)
+│   ├── app.py                       ← Servidor Flask completo (~3 260 líneas) incl. Firestore, el CRUD de la Red de Rescate, denuncias, bloqueos, moderación multimodal y el control de frecuencia
+│   ├── requirements.txt             ← 47 líneas (dependencias fijadas, salvo gunicorn; sin el SDK de Anthropic a propósito: ver §6.9)
 │   ├── Dockerfile                   ← Imagen python:3.11-slim, gunicorn gthread (1 worker × 8 hilos), puerto 8080
 │   ├── .env.example                 ← Plantilla de variables de entorno (sin secretos)
 │   └── .gcloudignore                ← Excluye .env, venv, __pycache__ del build
@@ -109,9 +125,9 @@ Regina_Valentina_App/
 │   └── deploy-frontend.yml          ← CI/CD: Firebase Hosting (trigger: frontend/**, firebase.json, .firebaserc)
 │
 ├── tests/                           ← Pruebas versionadas (ver tests/README.md y §7.6): `python tests/run_all.py`
-│   ├── run_backend_tests.py         ← Batería del backend (~570 verificaciones) contra Firestore real, en colecciones aisladas
+│   ├── run_backend_tests.py         ← Batería del backend (683 verificaciones) contra Firestore real, en colecciones aisladas
 │   ├── test_rules.py                ← Reglas de Firestore y de Storage (81 casos, solo evalúa)
-│   ├── check_js.js · run_all.py · testlib.py · requirements.txt
+│   ├── check_js.js · check_python_imagen.py (Python 3.11 de la imagen) · run_all.py · testlib.py · requirements.txt
 │   ├── e2e/                         ← Chrome real (puppeteer-core): run_rescate.js, run_prod_ui.js + run_prod_smoke.js (producción), lib.js
 │   └── _salida/                     ← (git la ignora) imágenes de prueba, capturas y registros: las pruebas no escriben fuera del repositorio
 │
@@ -126,7 +142,7 @@ Regina_Valentina_App/
 
 ### Convenciones clave
 - **Todo el frontend está en archivos HTML monolíticos** (CSS + JS inline). No hay bundler ni `node_modules` en el frontend (las pruebas de navegador de `tests/e2e` sí usan `npm`, pero su `node_modules` no se versiona). Esta decisión reduce la fricción operacional y permite iteraciones ultrarrápidas.
-- **El backend es un solo `app.py`** con todos los endpoints y la lógica de negocio. Ya pasa de las ~2 000 líneas (hoy ~2 980): dividirlo en Blueprints Flask es el siguiente paso recomendado (ver Roadmap).
+- **El backend es un solo `app.py`** con todos los endpoints y la lógica de negocio. Ya pasa de las ~2 000 líneas (hoy ~3 260): dividirlo en Blueprints Flask es el siguiente paso recomendado (ver Roadmap).
 - **No hay base de datos en el repositorio.** El archivo `base_robles_v3.sqlite` ya no existe; el estado vive en Firestore.
 
 ---
@@ -211,7 +227,7 @@ Archivos de seguridad (versionados en la raíz del repo):
 
 ### 3.4 Firebase Admin SDK (backend)
 
-- `firebase_admin.initialize_app(options={'projectId': 'regina-valentina-app', 'storageBucket': 'regina-valentina-app.firebasestorage.app'})` se ejecuta **la primera vez que hace falta**, no al importar el módulo (arranque en frío ligero). Igual el cliente de Firestore (`fs()`) y el de Gemini (`gemini_cliente()`).
+- `firebase_admin.initialize_app(options={'projectId': 'regina-valentina-app', 'storageBucket': 'regina-valentina-app.firebasestorage.app'})` se ejecuta **la primera vez que hace falta**, no al importar el módulo (arranque en frío ligero). Igual el cliente de Firestore (`fs()`), el de Gemini (`gemini_cliente()`) y el de Claude (`claude_cliente()`, un cliente HTTPS mínimo **sin el SDK de Anthropic**: §6.9).
 - **Credenciales:** Application Default Credentials, es decir, la cuenta de servicio con la que corre el servicio de Cloud Run: la dedicada `regina-valentina-sa@academia-robles-cloudrun.iam.gserviceaccount.com`, con permisos mínimos (§7.5). **No hay llaves JSON** en el repositorio ni en la imagen.
 - `verify_id_token` solo necesita los certificados públicos de Google (los descarga por HTTPS y los cachea); no requiere ningún permiso IAM adicional.
 - **Desarrollo local:** `gcloud auth application-default login` con una cuenta que tenga acceso a `regina-valentina-app`.
@@ -252,7 +268,7 @@ Backend (app.py → /chat, decorador @requiere_sesion)
   │      (Claude acepta jpeg/png/gif/webp de hasta 5 MB en base64; si no, analiza Gemini)
   ├─  8. Selecciona LLM según cerebro_llm:
   │       "gemini"  → google-genai (gemini-2.5-flash)               ← por defecto
-  │       "claude"  → anthropic.Anthropic (claude-sonnet-4-6, max_tokens 1500, espera máx. 55 s)
+  │       "claude"  → ClienteClaude, HTTPS directo a api.anthropic.com (claude-sonnet-4-6, max_tokens 1500, espera máx. 55 s, 1 reintento)
   │      Si el modelo falla → 503 { error:'llm_no_disponible', response: aviso amable }
   ├─  9. Etiquetas de puntos: [LOGRO: …] y [PREMIO: …] → user.sumar(pts_X, n)  (ver §5)
   ├─ 10. Retira las etiquetas del texto ANTES de responder, guardar historial y sintetizar voz
@@ -313,7 +329,7 @@ Firestore y Firebase Auth **no llevan variable**: usan las credenciales de la cu
 | Ruta | Método | Quién puede llamarla |
 |------|--------|----------------------|
 | `/` | GET | Pública (indicador de que el servicio está en línea) |
-| `/precalentar` | GET | Pública y **simple** (sin cabeceras especiales: no provoca preflight de CORS). Despierta la instancia y carga los SDK (Firebase, Claude y Gemini a la vez; responde `{ok, listo, pasos_ms, ms}`); no toca Firestore, Storage ni ninguna IA. Tope por IP |
+| `/precalentar` | GET | Pública y **simple** (sin cabeceras especiales: no provoca preflight de CORS). Despierta la instancia y carga los clientes (Firebase, Claude y Gemini a la vez; el de Claude ya no tiene SDK que importar; responde `{ok, listo, pasos_ms, ms}`); no toca Firestore, Storage ni ninguna IA. Tope por IP |
 | `/registro_google` | POST | Sesión |
 | `/chat` | POST | Sesión |
 | `/guardar_resumen` | POST | Sesión |
@@ -343,7 +359,7 @@ CORS: solo `reginavalentina.com`, `www.reginavalentina.com` y `localhost`/`127.0
 
 Cada llamada a Claude, Gemini o Google TTS cuesta dinero y el servicio escala a cero (`min-instances=0`). El control es **ligero, sin infraestructura nueva y sin costo**:
 
-**Límite de frecuencia** (decorador `@limitar(...)`, clase `LimiteDeFrecuencia`): ventana deslizante **en memoria**, por usuario (uid del token) o, en las rutas públicas, por IP (el extremo derecho de `X-Forwarded-For`, el que añade Cloud Run). No consulta Firestore. Es **por instancia** (como mucho 5, ver `maxScale`) y se reinicia en cada arranque en frío: es un freno de seguridad contra bucles, scripts y cuentas abusivas, **no una cuota de facturación** (esa sigue siendo la cuota del chat y los presupuestos de abajo). Al pasarse responde `429 { error, response, codigo: 'demasiadas_peticiones', reintentar_en }` con la cabecera `Retry-After`; el texto amable viaja también en `response` para que el chat lo muestre. Se apaga con `RATE_LIMIT_ACTIVO = False`.
+**Límite de frecuencia** (decorador `@limitar(...)`, clase `LimiteDeFrecuencia`): ventana deslizante **en memoria**, por usuario (uid del token) o, en las rutas públicas, por IP (el extremo derecho de `X-Forwarded-For`, el que añade Cloud Run). No consulta Firestore. Es **por instancia** (como mucho 5, ver `maxScale`) y se reinicia en cada arranque en frío: es un freno de seguridad contra bucles, scripts y cuentas abusivas, **no una cuota de facturación** (esa sigue siendo la cuota del chat y los presupuestos de abajo). Al pasarse responde `429 { error, response, codigo: 'demasiadas_peticiones', reintentar_en }` con la cabecera `Retry-After`; el texto amable viaja también en `response` para que el chat lo muestre. Se apaga con `RATE_LIMIT_ACTIVO = False`. Las IPv6 se cuentan por su bloque **/64** (una conexión recibe millones de direcciones: contarlas una por una dejaría rotar sin tope), y si la memoria se llena se sueltan solo las cuentas **más antiguas** (el 10 %), no todas (vaciarlo todo dejaba a quien inundara de claves nuevas poner a cero los contadores de los demás).
 
 | Regla | Ventana corta | Ventana larga |
 |-------|---------------|---------------|
@@ -375,6 +391,8 @@ Cada llamada a Claude, Gemini o Google TTS cuesta dinero y el servicio escala a 
 | Resumen de sesión (Gemini) | 1 024 | 60 s, un intento |
 | Moderación multimodal (Gemini, texto + foto) | `max_output_tokens` 700, `temperature` 0, `thinking_budget` 0 | 30 s por intento, 2 intentos |
 | Voz premium (Google Cloud TTS) | — | 10 s |
+
+**Claude va por HTTPS directo** (`ClienteClaude`, §6.9): el reintento tiene un tope duro de **uno** (`range(2)` en el código, sin bucles abiertos), solo ante falta de respuesta, 408, 409, 429 o 5xx, esperando como mucho 4 s (si la API pide más con `Retry-After`, se rinde); es el **único `time.sleep` del backend** y las pruebas lo vigilan. Una respuesta 4xx de otro tipo (llave mala, petición inválida) no se reintenta. La llave nunca aparece en un mensaje de error ni en el registro.
 
 Además, un mensaje del chat no puede pasar de **4 000 caracteres** (`MAX_CARACTERES_MENSAJE`), el historial guardado se recorta (14 mensajes de 1 200 caracteres como máximo; al modelo viajan los últimos 8 turnos de 300 caracteres) y la subida de una foto está acotada a 8 MB. **No hay hilos ni tareas en segundo plano:** el único grupo de hilos (`hilos_de_trabajo`, 8 como máximo) corre tareas de UNA petición y se espera dentro de ella.
 
@@ -540,7 +558,9 @@ Usuario llena el formulario (nombre, especie, estado, alcaldía, descripción, c
         │     si la IA no responde sobre el TEXTO → se publica (fail-open) pero queda `moderado = false` para poder revisarlo
         │     una FOTO que la IA no pudo revisar (error, filtros de seguridad de Gemini, respuesta incompleta) NUNCA se
         │     publica: cuarentena con «No se pudo revisar la foto automáticamente…» (una imagen explícita no se deshace)
-        ├─ foto opcional: se identifica por sus bytes (JPEG, PNG, WEBP o GIF; HEIC no) y pesa ≤ 8 MB;
+        ├─ foto opcional: se identifica por sus bytes (JPEG, PNG, WEBP o GIF; HEIC no), pesa ≤ 8 MB y es FIJA: un GIF animado,
+        │   un WEBP animado o un APNG se rechazan con 415 `foto_animada` (Gemini solo mira el primer cuadro: comprobado con la
+        │   API real, ver §6.9) y un GIF que no se puede recorrer completo, con 415 `foto_invalida`;
         │   se guarda como `red_rescate/<id>-<sufijo aleatorio>.<ext>` (`if_generation_match=0`) con
         │   `Cache-Control: public, max-age=31536000, immutable` (el nombre cambia con cada foto, así que es seguro)
         │   Si Storage falla → 503 `foto_no_disponible` y el navegador ofrece "Publicar sin foto" (el formulario se conserva)
@@ -554,11 +574,11 @@ Usuario llena el formulario (nombre, especie, estado, alcaldía, descripción, c
 - **Editar** reutiliza el panel de publicación: banner "Editando: …", título "Editar reporte", botón **Guardar cambios**, **Cancelar edición**, datos y foto actuales cargados (la foto se puede cambiar o quitar, con "Deshacer"). Solo se envía lo que cambió respecto al reporte original. Si el usuario escribía un reporte nuevo, ese borrador se guarda y se restaura al terminar. Cancelar con cambios pide confirmar.
 - **Cambio rápido de estado** envía `PATCH {estado}` y actualiza la tarjeta al instante; los botones de esa tarjeta quedan deshabilitados mientras el servidor trabaja (un doble toque envía una sola petición) y el foco de teclado vuelve al mismo botón cuando termina. Si ese reporte está abierto en edición, el campo Estado del panel se pone al día.
 - **Eliminar** abre un aviso de confirmación (no el `confirm()` nativo): el foco inicial cae en "Cancelar", Tab no se escapa del aviso y Escape o tocar fuera cancelan. El servidor borra primero la foto (si Storage falla, el reporte sigue en pie y se puede reintentar) y luego el documento.
-- **Moderación al editar:** si cambia el nombre, la descripción o el contacto, el texto resultante vuelve a pasar por Claude Haiku; si se cambia la **foto**, se revisa de nuevo con Gemini (texto + foto), y si solo cambia la foto Haiku no se vuelve a pagar (el texto ya estaba revisado, pero Gemini lo lee junto con la foto nueva). Su veredicto manda: un reporte rechazado va a cuarentena (sale del feed) y uno aprobado puede liberar un reporte que estaba en cuarentena **por la IA** (por ejemplo, cuando el autor corrige lo que se rechazó). Una cuarentena por **denuncias** o por **bloqueo del autor** solo la levanta la administración: editar no la salta. Si la IA **no responde** sobre el texto, se conserva el estado que ya tenía —una falla de la IA nunca publica un reporte que estaba en cuarentena— y el reporte queda con `moderado = false`; una foto nueva que no se pudo revisar va a cuarentena. Cambiar solo especie, estado o alcaldía no vuelve a moderar.
+- **Moderación al editar:** si cambia el nombre, la descripción o el contacto, el texto resultante vuelve a pasar por Claude Haiku; si se cambia la **foto**, se revisa de nuevo con Gemini (texto + foto), y si solo cambia la foto Haiku no se vuelve a pagar (el texto ya estaba revisado, pero Gemini lo lee junto con la foto nueva). Su veredicto manda: un reporte rechazado va a cuarentena (sale del feed). Una cuarentena por **denuncias** o por **bloqueo del autor** solo la levanta la administración: editar no la salta. Una cuarentena **de la IA** solo la levanta una edición que vuelva a revisar **todo lo que la sostenía** (revisión independiente del 2026-12-08: antes, cambiar una letra del texto de un reporte retenido por su *foto* aprobaba solo el texto nuevo y publicaba la foto retenida; y cambiar solo la foto de uno retenido por su *texto* no volvía a pasar el texto por Haiku): **foto nueva** → se revisa el reporte completo (Gemini con texto + foto y, aunque el texto no cambiara, también Haiku) y, si pasa, se publica; **quitar la foto** → se revisa el texto guardado y, si pasa, se publica sin foto; **reporte retenido sin foto** → basta con corregir el texto. Si el reporte conserva una foto que esta edición no cambió, **cambiar solo el texto no lo publica**: sigue en cuarentena (la explicación anterior se conserva y, si el texto nuevo también lo bloquea la IA, se le suma «Texto tras editar: …») hasta que la administración lo apruebe o se suba una foto nueva. La administración ve la foto en el panel (§6.6). Si la IA **no responde** sobre el texto, se conserva el estado que ya tenía —una falla de la IA nunca publica un reporte que estaba en cuarentena— y el reporte queda con `moderado = false`; una foto nueva que no se pudo revisar va a cuarentena. Cambiar solo especie, estado o alcaldía no vuelve a moderar.
 - **Fotos:** al reemplazar se sube la nueva, se guarda el documento y **después** se borra la anterior, así que un fallo intermedio nunca deja el reporte sin foto (si lo que falla es el borrado de la anterior, queda una línea de advertencia en el log y una foto huérfana sin efecto). Solo se borran objetos del bucket del proyecto bajo `red_rescate/`, nunca una dirección externa.
 - **Ediciones simultáneas:** el servidor guarda con `last_update_time` del documento leído; si otra edición ganó (otra pestaña, o autor y administración a la vez) responde **409 `conflicto`** y limpia la foto recién subida.
 - **Quién es administrador de la Red** (para editar/borrar/aprobar reportes ajenos): el Director (correo verificado), los correos verificados listados en la variable de entorno `RESCATE_ADMINS` (separados por comas) y las cuentas con `usuarios/{uid}.is_admin = true`. El administrador no ve botones de autor en reportes ajenos: modera desde el panel de auditoría (§6.6).
-- Los errores del servidor llegan al usuario en español (`{error, codigo}`): `datos_invalidos`, `no_autobloqueo` (400), `sesion_invalida` (401), `requiere_google`, `no_autorizado`, `cuenta_bloqueada`, `no_autodenuncia`, `no_bloquear_admin` (403), `no_existe`, `no_bloqueado` (404), `conflicto`, `ya_denunciado`, `no_publicado` (409), `foto_grande` (413), `foto_invalida` (415), `demasiadas_peticiones` (429), `foto_no_disponible` (503).
+- Los errores del servidor llegan al usuario en español (`{error, codigo}`): `datos_invalidos`, `no_autobloqueo` (400), `sesion_invalida` (401), `requiere_google`, `no_autorizado`, `cuenta_bloqueada`, `no_autodenuncia`, `no_bloquear_admin` (403), `no_existe`, `no_bloqueado` (404), `conflicto`, `ya_denunciado`, `no_publicado` (409), `foto_grande` (413), `foto_invalida`, `foto_animada` (415), `demasiadas_peticiones` (429), `foto_no_disponible` (503).
 
 ### 6.4 Seguridad: reglas de Firestore y de Storage
 
@@ -596,7 +616,7 @@ Mucha gente llega desde un enlace compartido y abre la página dentro de la app 
 
 Los administradores ven un botón de auditoría en `rescate.html` que abre el **Panel de Auditoría IA** con dos pestañas:
 
-- **En cuarentena** (lectura directa de Firestore, que las reglas permiten solo a administradores). Cada ficha lleva una insignia de **origen** —`IA` (la moderación automática: su explicación aparece en el cuadro «Análisis IA»), `Denuncias` (la comunidad: cuántas cuentas distintas y el desglose de motivos, p. ej. «Spam o publicidad ×2, Reporte falso ×1») o `Autor bloqueado`—, y se puede filtrar por origen. Botones: **Aprobar** (`approvePost` → `POST /rescate/reportes/<id>/aprobar`: pasa a `publicado`, queda marcado como **revisado por la administración** —`aprobado_por: 'administrador'`, `revisado_por_admin`— y sus denuncias previas se dan por revisadas, así que **no vuelve a ocultarse** por esas mismas denuncias), **Bloquear Autor** (con aviso de confirmación; §6.8) y **Eliminar Definitivamente** (`deletePost` → aviso de confirmación → `DELETE /rescate/reportes/<id>`, que borra también la foto y las denuncias).
+- **En cuarentena** (lectura directa de Firestore, que las reglas permiten solo a administradores). Cada ficha lleva una insignia de **origen** —`IA` (la moderación automática: su explicación aparece en el cuadro «Análisis IA»), `Denuncias` (la comunidad: cuántas cuentas distintas y el desglose de motivos, p. ej. «Spam o publicidad ×2, Reporte falso ×1») o `Autor bloqueado`—, y se puede filtrar por origen. Si el reporte tiene foto, la ficha la muestra como una **miniatura difuminada** (puede ser contenido explícito): un toque la revela y otro la vuelve a difuminar; así la administración decide con la foto a la vista y no a ciegas. La consulta trae como máximo 100 fichas a la vez (al resolverlas, se vuelve a abrir el panel para ver el resto). Botones: **Aprobar** (`approvePost` → `POST /rescate/reportes/<id>/aprobar`: pasa a `publicado`, queda marcado como **revisado por la administración** —`aprobado_por: 'administrador'`, `revisado_por_admin`— y sus denuncias previas se dan por revisadas, así que **no vuelve a ocultarse** por esas mismas denuncias; además se **borra `motivo_ia`** del documento: es una nota interna del análisis de la IA y, ya publicado, cualquiera podría leerla junto al nombre del autor — queda en el registro del servidor), **Bloquear Autor** (con aviso de confirmación; §6.8) y **Eliminar Definitivamente** (`deletePost` → aviso de confirmación → `DELETE /rescate/reportes/<id>`, que borra también la foto y las denuncias).
 - **Autores bloqueados**: vista compacta con nombre, motivo, acción aplicada, reportes afectados y fecha, con el botón **Desbloquear** (§6.8).
 
 Todas las acciones las ejecuta el backend después de verificar el ID token y que la cuenta sea administradora de la Red (§6.3): el botón oculto no es la seguridad.
@@ -632,7 +652,7 @@ Reglas del servidor (`registrar_denuncia_atomica`: UNA transacción, hasta 10 in
 
 | Ruta | Qué hace |
 |------|----------|
-| `POST /rescate/admin/bloquear {uid, accion, motivo, nombre}` | Crea `rescate_bloqueados/{uid}` y, según `accion`: `ninguna` (solo bloquea), `ocultar` (sus reportes publicados pasan a cuarentena con `origen_cuarentena = 'autor_bloqueado'`) o `eliminar` (borra sus reportes con sus fotos). Hasta 100 reportes por orden (`quedan_reportes` avisa si hay más). No se puede bloquear a la propia cuenta ni a otra de administración (400 `no_autobloqueo`, 403 `no_bloquear_admin`) |
+| `POST /rescate/admin/bloquear {uid, accion, motivo, nombre}` | Crea `rescate_bloqueados/{uid}` **primero** (así una publicación o edición que ya iba en camino, con la IA revisándola, topa con el bloqueo en su última comprobación antes de guardar —y borra la foto que subió—, y si ocultar o borrar falla a medias el autor ya quedó bloqueado: repetir la orden termina el trabajo) y, según `accion`: `ninguna` (solo bloquea), `ocultar` (sus reportes publicados pasan a cuarentena con `origen_cuarentena = 'autor_bloqueado'`) o `eliminar` (borra sus reportes con sus fotos). Hasta 100 reportes por orden (`quedan_reportes` avisa si hay más). No se puede bloquear a la propia cuenta ni a otra de administración (400 `no_autobloqueo`, 403 `no_bloquear_admin`) |
 | `POST /rescate/admin/desbloquear {uid}` | Levanta el bloqueo (404 `no_bloqueado` si no lo había). Los reportes ocultados **siguen en cuarentena** hasta que se aprueben uno por uno |
 | `GET /rescate/admin/bloqueados` | Lista (hasta 200, la más reciente primero) para la pestaña «Autores bloqueados» |
 
@@ -640,14 +660,14 @@ Un autor bloqueado **no puede publicar, editar ni reportar** (403 `cuenta_bloque
 
 ### 6.9 La foto y el arranque en frío (por qué antes tardaba un minuto)
 
-**Diagnóstico.** Subir una foto de 29 KB tardaba ~1 minuto con la pantalla fija en «Subiendo foto… 0 %». El tamaño de la foto no era el problema: con `min-instances=0` la primera petición del día arranca un contenedor desde cero (importar `app.py` y los SDK, sobre todo `anthropic`, tarda decenas de segundos en el peor caso) y el `Authorization` de la petición real obliga al navegador a mandar antes un preflight de CORS; el autoscaler levantó una segunda instancia para la petición real, de modo que **se esperaron dos arranques en frío seguidos** (~28–35 s cada uno) mientras la barra no se movía.
+**Diagnóstico.** Subir una foto de 29 KB tardaba ~1 minuto con la pantalla fija en «Subiendo foto… 0 %». El tamaño de la foto no era el problema: con `min-instances=0` la primera petición del día arranca un contenedor desde cero (importar `app.py` y los SDK, sobre todo `anthropic`, tarda decenas de segundos en el peor caso) y el `Authorization` de la petición real obliga al navegador a mandar antes un preflight de CORS; el autoscaler levantó una segunda instancia para la petición real, de modo que **se esperaron dos arranques en frío seguidos** (~28–35 s cada uno) mientras la barra no se movía. *(Una medición posterior con la instancia dormida —4.ª ronda, más abajo— mostró que casi todo ese tiempo era una sola cosa: `import anthropic`, 37.5 s.)*
 
 **Correcciones (todas dentro de `min-instances=0`, sin instancias mínimas ni tareas de fondo):**
 
-- **Importaciones perezosas:** `anthropic`, `google-genai`, `firebase-admin` y sus clientes se cargan en la primera llamada que los usa (importar `app.py` bajó a ~0.6 s en una laptop).
+- **Importaciones perezosas:** `google-genai`, `firebase-admin` y sus clientes se cargan en la primera llamada que los usa (importar `app.py` bajó a ~0.6 s en una laptop). Claude **no tiene SDK**: se le habla por HTTPS con un cliente mínimo (ver «El SDK de Anthropic», más abajo).
 - **`GET /precalentar`** (§4.4): petición simple sin `Authorization` ni cabeceras especiales —no hay preflight— con `mode: 'no-cors'`. `warmServer()` la lanza en cuanto la persona muestra intención de usar el servidor y `publishReport()` la **espera** antes de enviar (una instancia despierta cuenta como fresca durante 4 min; espera máxima de 70 s; una sola promesa en vuelo aunque se llame varias veces). Así el arranque en frío ocurre mientras se escribe, no mientras se espera la respuesta.
 - **Etapas honestas** en la barra de la foto: «Preparando la foto…» → «Conectando con el servidor…» → «Despertando el servidor… la primera vez tarda unos segundos 🐾» (solo si pasa de 1.2 s) → «Subiendo foto… N %» → «Revisando con IA y guardando…» → «La revisión está tardando un poco más…» (a los 12 s). El porcentaje solo corre mientras de verdad se suben bytes.
-- **Aligerado en el navegador** (`optimizePhoto`): decodifica la imagen (el navegador aplica la orientación EXIF), la reduce a un lado mayor de **1200 px** y la guarda como **JPEG 0.86** (reduce a la mitad por pasos para no perder nitidez; un PNG con transparencia se pinta sobre blanco; un GIF no se toca; una foto que ya mide ≤ 1200 px y pesa ≤ 350 KB se sube tal cual). Se puede **elegir** una foto de hasta 30 MB porque se aligera antes de subir; el servidor sigue aceptando como máximo 8 MB. La vista previa usa un `blob:` local y muestra «Aligerada: 4.9 MB → 182 KB · 1200×900 px». Medido en Chrome: una foto de 4000×3000 y 4.9 MB queda en 182 KB en 524 ms; la revisión de Gemini pasó de 6.6 s (original de 2.8 MB) a 1.3 s (960 px).
+- **Aligerado en el navegador** (`optimizePhoto`): decodifica la imagen (el navegador aplica la orientación EXIF), la reduce a un lado mayor de **1200 px** y la guarda como **JPEG 0.86** (reduce a la mitad por pasos para no perder nitidez; un PNG con transparencia se pinta sobre blanco; un GIF siempre se convierte en **foto fija** —su primer cuadro, como JPEG— porque la revisión con IA solo mira el primer cuadro de una animación (§6.3); una foto que ya mide ≤ 1200 px y pesa ≤ 350 KB se sube tal cual). Se puede **elegir** una foto de hasta 30 MB porque se aligera antes de subir; el servidor sigue aceptando como máximo 8 MB. La vista previa usa un `blob:` local y muestra «Aligerada: 4.9 MB → 182 KB · 1200×900 px». Medido en Chrome: una foto de 4000×3000 y 4.9 MB queda en 182 KB en 524 ms; la revisión de Gemini pasó de 6.6 s (original de 2.8 MB) a 1.3 s (960 px).
 - **Revisión y subida a la vez** en el servidor (`revisar_y_guardar_foto`): la espera es la de la más lenta.
 - **Caché:** las fotos se guardan con `Cache-Control: public, max-age=31536000, immutable` (cada foto tiene un nombre único) y las tarjetas del feed usan `loading="lazy" decoding="async"`.
 - **gunicorn con 8 hilos** (§7.3): una moderación lenta o una subida ya no deja en cola a los demás (ni al propio `/precalentar`).
@@ -658,10 +678,16 @@ Un autor bloqueado **no puede publicar, editar ni reportar** (403 `cuenta_bloque
 | | Antes (3.ª ronda, revisión `00031`: SDK uno tras otro) | Después (revisión `00032`: SDK a la vez) |
 |---|---|---|
 | `GET /precalentar` en frío | 34.7 s (el contenedor ya escuchaba a los 1.7 s; el resto era cargar los SDK) | **14.5 s** (Firebase 3.8 s · Gemini 4.2 s · Claude 13.4 s en paralelo) |
-| Publicar un reporte con foto de ~37 KB, clic → publicado, servidor dormido y sin tiempo de espera previo | 37.2 s (35.9 s de arranque + 1.9 s de envío y revisión con IA), medido en Chrome | **≈ 16 s** = 14.5 s de arranque + 1.3–1.9 s de envío, las dos partes medidas en la `00032` (la medición completa en Chrome con el servidor dormido quedó pendiente: una visita externa mantuvo viva la instancia; repítela con `run_prod_ui.js` tras una noche sin tráfico) |
+| Publicar un reporte con foto de ~37 KB, clic → publicado, servidor dormido y sin tiempo de espera previo | 37.2 s (35.9 s de arranque + 1.9 s de envío y revisión con IA), medido en Chrome | Se estimó **≈ 16 s** sumando las dos partes por separado, pero la medición completa en Chrome con la `00032` dormida (4.ª ronda, abajo) dio **44.8 s**: la estimación era falsa |
 | Con el servidor despierto, clic → publicado | 1.4 s | **1.0–1.6 s**, medido en Chrome |
 
-Lo que queda del arranque en frío es, sobre todo, `import anthropic` (~13 s en un contenedor frío de 1 vCPU, por los modelos de pydantic del SDK). Es el siguiente candidato si se quiere bajar más: llamar a la API de mensajes con `httpx` en la moderación del texto, o esperar a una versión del SDK con importación más ligera. En la práctica el arranque ocurre mientras la persona escribe (el despertador se dispara en cuanto elige la foto o toca un campo), de modo que solo lo siente quien toca «Publicar» al instante.
+**El SDK de Anthropic (4.ª ronda, 2026-12-08).** Las cifras de arriba se midieron justo después de desplegar, con la instancia todavía «tibia». Con la `00032` dormida desde hacía ~5 h, `GET /precalentar` tardó **43.4 s** y publicar un reporte con foto, de clic a tarjeta publicada, **44.8 s**: la sospecha de la ronda anterior («queda `import anthropic`») era la causa real, y mucho mayor de lo estimado. Importar `anthropic` 2.18.0 carga **3 756 módulos** (los modelos de pydantic de todo el SDK) y en un contenedor frío de 1 vCPU tarda **37.5 s**, contra 6.7 s de `firebase-admin` y 8.1 s de `google-genai`; como el despertador los carga en paralelo, el más lento manda.
+
+La solución es no importarlo. El backend usa **`ClienteClaude`**, un cliente HTTPS mínimo sobre `requests` (`POST https://api.anthropic.com/v1/messages`, cabeceras `x-api-key` y `anthropic-version: 2023-06-01`) que conserva la forma `cliente.with_options(timeout=…, max_retries=1).messages.create(…)`, así que ni el chat ni la moderación cambiaron de código. Lo que garantiza: espera de conexión de 10 s y de lectura por llamada (chat 55 s, moderación 25 s); **un solo reintento como máximo** (`range(2)`), solo ante falta de respuesta, 408, 409, 429 o 5xx y esperando ≤ 4 s; no sigue redirecciones; la llave se limpia de BOM y espacios y **nunca** aparece en un mensaje de error; los errores salen como `ErrorClaude(mensaje, estado)`. `backend/requirements.txt` ya no lista `anthropic` (a propósito: si alguien lo vuelve a instalar y a importar, el arranque en frío vuelve a pasar de 40 s). Validado contra la API real (Haiku 4.5, Sonnet 4.6 y una llave falsa) y con 35 comprobaciones contra un servidor HTTP falso (forma de la petición, reintentos, `Retry-After`, errores, 16 llamadas desde 8 hilos…).
+
+**Una trampa que ya mordió una vez:** el entorno local usa Python 3.12 y la imagen (`backend/Dockerfile`) **3.11**. En 3.12 una f-string acepta barras invertidas y comillas repetidas dentro de las llaves; en 3.11 es un `SyntaxError` y el contenedor ni arranca. `tests/check_python_imagen.py` (parte de `run_all.py`, también en `--rapido`) lee la versión de `FROM python:X.Y` y avisa de esa sintaxis antes de desplegar.
+
+En la práctica el arranque ocurre mientras la persona escribe (el despertador se dispara en cuanto elige la foto o toca un campo), de modo que solo lo siente quien toca «Publicar» al instante.
 
 **Cómo medirlo:** `node tests/e2e/run_prod_ui.js` tras ≥ 15 min sin tráfico (§7.6): reporta el desglose despertar / enviar y las etapas que mostró la barra.
 
@@ -783,7 +809,7 @@ No tiene ningún rol a nivel de proyecto en `academia-robles-cloudrun`. La cuent
 Todo el proyecto se verifica con **un solo comando** desde la raíz del repositorio (detalle y requisitos en `tests/README.md`):
 
 ```bash
-python tests/run_all.py            # compilación estricta + sintaxis JS + batería del backend + reglas        (~6 min)
+python tests/run_all.py            # compilación estricta + Python 3.11 de la imagen + sintaxis JS + batería del backend + reglas  (~11 min)
 python tests/run_all.py --rapido   # solo compilación y sintaxis JS, sin red ni Google Cloud               (segundos)
 python tests/run_all.py --e2e      # lo anterior + Chrome real, escritorio y móvil                           (~+8 min)
 python tests/run_all.py --prod     # lo anterior + medición en Chrome y humo contra PRODUCCIÓN (solo después de desplegar)
@@ -792,14 +818,15 @@ python tests/run_all.py --prod     # lo anterior + medición en Chrome y humo co
 | Pieza | Qué prueba |
 |-------|------------|
 | `python -W error -m py_compile backend/app.py` | Que `app.py` compila sin una sola advertencia |
+| `tests/check_python_imagen.py` | Que `app.py` no use sintaxis que Python 3.12 (el del equipo) acepta y 3.11 (el de la imagen, `FROM python:3.11-slim`) rechaza: barras invertidas, comillas repetidas o comentarios dentro de las llaves de una f-string |
 | `tests/check_js.js` | Sintaxis del JavaScript en línea de `index.html` y `rescate.html` |
-| `tests/run_backend_tests.py` | **~570 verificaciones** del backend real contra Firestore real en colecciones aisladas `zz_test_*` y usuarios de Auth desechables `@example.com` con ID tokens reales; Claude, Gemini, Mercado Pago y TTS son dobles de prueba (no gasta consultas de pago). Cubre sesión, chat y cuotas, pagos y webhook (firma, idempotencia, 5xx), moderación multimodal, fotos, CRUD, denuncias, bloqueos, límite de frecuencia y que no haya bucles ni reintentos ocultos |
+| `tests/run_backend_tests.py` | **683 verificaciones** del backend real contra Firestore real en colecciones aisladas `zz_test_*` y usuarios de Auth desechables `@example.com` con ID tokens reales; Claude, Gemini, Mercado Pago y TTS son dobles de prueba (no gasta consultas de pago). Cubre sesión, chat y cuotas, pagos y webhook (firma, idempotencia, 5xx), moderación multimodal, fotos, CRUD, denuncias, bloqueos, límite de frecuencia y que no haya bucles ni reintentos ocultos |
 | `tests/test_rules.py` | `firestore.rules` y `storage.rules` (81 casos) con la API de evaluación de reglas: solo evalúa, no lee ni escribe datos |
-| `tests/e2e/run_rescate.js` | La Red de Rescate en **Chrome real**, escritorio y móvil, contra el backend de este repositorio (~290 verificaciones): aligerado de fotos, etapas de progreso, reportar, panel de auditoría, bloqueo de autores, edición y borrado, accesibilidad y desbordes |
+| `tests/e2e/run_rescate.js` | La Red de Rescate en **Chrome real**, escritorio y móvil, contra el backend de este repositorio (294 verificaciones, entre ellas la limpieza de lo que creó): aligerado de fotos, etapas de progreso, reportar, panel de auditoría, bloqueo de autores, edición y borrado, accesibilidad y desbordes |
 | `tests/e2e/run_prod_ui.js` | Producción, **la experiencia de la persona**: en Chrome real contra el sitio publicado, publica un reporte con una foto del tamaño de la original (~30 KB) y mide desde el clic hasta ver el reporte publicado, con el servidor dormido (córrelo primero, tras ≥ 15 min sin tráfico) y con el servidor despierto, junto con las etapas que mostró la barra |
 | `tests/e2e/run_prod_smoke.js` | Producción tras un despliegue: `/precalentar`, CORS, sesión, chat con Gemini y Claude, **voz premium**, pagos, límite de frecuencia, **foto real moderada por Gemini de verdad**, denuncias, bloqueos y la comparación de tiempos foto original contra aligerada |
 
-Todas las pruebas se limitan a `regina-valentina-app` (y a la URL pública del servicio), **borran lo que crean y verifican la limpieza**, y comprueban que los reportes reales (p. ej. «Miaurranito») conserven el mismo `updateTime`. No leen `backend/.env` ni imprimen tokens: las credenciales salen de `gcloud auth print-access-token`.
+Todas las pruebas se limitan a `regina-valentina-app` (y a la URL pública del servicio), **borran lo que crean y verifican la limpieza** (un fallo al limpiar cuenta como falla, no como aviso) y comprueban que los reportes reales (p. ej. «Miaurranito») conserven el mismo `updateTime`. Sus credenciales de `gcloud` **se renuevan solas** durante la corrida: un token dura 1 h y puede estar casi vencido al arrancar; con un token fijo, una corrida larga recibía 401 a la mitad y dejaba reportes de prueba en el feed público (2026-12-08). Ojo: el E2E crea sus reportes en `red_rescate`, la colección del feed público, y los borra al terminar. No leen `backend/.env` ni imprimen tokens: las credenciales salen de `gcloud auth print-access-token`.
 
 ---
 
@@ -1003,7 +1030,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 
 ### 12.2 Deuda de Seguridad Conocida
 
-**Cerrado en el cierre de pendientes y en la tercera ronda (ya no es deuda):** `/moderate` e `/ilustrar` exigen sesión; la moderación de la Red la decide el servidor (el navegador ya no escribe reportes); el webhook de Mercado Pago es idempotente, **valida su firma cuando la clave está cargada**, **marca `pago_real` él mismo** y **hace que MP reintente ante un 5xx**; el servicio corre con una cuenta de servicio dedicada; el SDK de Gemini está migrado a `google-genai`; las **fotos se moderan con IA**; hay **límite de frecuencia** y topes de tokens y de tiempo en todas las llamadas a IA; gunicorn atiende **8 peticiones a la vez** por instancia; y las pruebas viven en el repositorio.
+**Cerrado en el cierre de pendientes y en la tercera ronda (ya no es deuda):** `/moderate` e `/ilustrar` exigen sesión; la moderación de la Red la decide el servidor (el navegador ya no escribe reportes); el webhook de Mercado Pago es idempotente, **valida su firma cuando la clave está cargada**, **marca `pago_real` él mismo** y **hace que MP reintente ante un 5xx**; el servicio corre con una cuenta de servicio dedicada; el SDK de Gemini está migrado a `google-genai`; las **fotos se moderan con IA**; hay **límite de frecuencia** y topes de tokens y de tiempo en todas las llamadas a IA; gunicorn atiende **8 peticiones a la vez** por instancia; y las pruebas viven en el repositorio. **Cerrado en la cuarta ronda (2026-12-08):** una edición ya no puede publicar una foto o un texto que la IA retuvo sin volver a revisarlo; una imagen **animada** (GIF, WEBP o APNG) ya no puede esconder cuadros que nadie revisó; el texto de un reporte ya no puede cerrar la etiqueta que lo encierra para la IA; el análisis interno de la IA (`motivo_ia`) ya no queda en un reporte publicado; y el límite de frecuencia ya no se vacía entero ni cuenta cada dirección IPv6 por separado.
 
 - **Límite de frecuencia solo por instancia y en memoria**: frena bucles, scripts y cuentas abusivas, pero cada instancia (hasta 5) cuenta aparte y se reinicia con cada arranque en frío; un atacante con muchas cuentas y muchas IP no queda detenido. Faltan un almacén compartido o Cloud Armor, y evaluar Firebase App Check (§4.5).
 - **La firma del webhook espera la clave:** el código la valida, pero hasta que el Director cargue `MERCADOPAGO_WEBHOOK_SECRET` (§9.2) los avisos se siguen aceptando sin firma (el pago igual se confirma contra la API de Mercado Pago, así que no se puede falsificar).
@@ -1014,6 +1041,9 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 - **Cuenta de servicio anterior**: `robles-gateway-sa` conserva sus roles (§7.5) **a propósito**: la usa el servicio Cloud Run `robles-gateway` del mismo proyecto, no hay registros de auditoría de acceso a datos para comprobar qué más la usa y el código de ese servicio no está en este repositorio. Retirarle roles exige que el Director confirme que ningún otro servicio los necesita.
 - **Token no revocable al instante**: `verify_id_token` no consulta revocaciones (`check_revoked`); un token vencido o de una cuenta vetada solo se frena donde el código revisa `is_banned` (hoy `/chat` y `/reclamar_racha`). Una cuenta vetada todavía puede editar o borrar sus propios reportes de la Red hasta que venza el token (1 h).
 - **Sin copias de seguridad configuradas** en Firestore (exportaciones programadas o recuperación a un punto en el tiempo). Las fotos borradas de Storage se conservan 7 días (política de eliminación temporal del bucket).
+- **La regla pública de lectura del feed no acota `limit`:** `firestore.rules` deja listar `red_rescate` (solo lo publicado) sin tope de documentos por consulta; un script podría paginar el feed completo una y otra vez y gastar lecturas de Firestore. Hoy son muy pocos documentos y el feed pide a lo más 120. Acotarlo (`request.query.limit <= 120`) exige desplegar reglas (`firebase deploy --only firestore`) y comprobar antes que ninguna consulta del frontend (`rescate.html`: el feed y el panel de auditoría) quede sin `limit`; no se hizo para no tocar reglas sin necesidad.
+- **Brigadas contra un reporte legítimo:** denunciar es gratis y basta con 5 cuentas de Google distintas para que un reporte pase a cuarentena (§6.8). Las cuentas de Google no cuestan nada, así que un grupo decidido puede ocultar un reporte hasta que la administración lo revise; la defensa es ese panel (al aprobarlo, el reporte no recae) y el bloqueo de autores, no el umbral.
+- **Una foto en cuarentena sigue en Storage:** `storage.rules` deja leer (`get`) cualquier foto de `red_rescate/` por su dirección exacta, y esa dirección lleva el id del reporte y 8 caracteres al azar: solo la conocen el autor y la administración, pero es una dirección no listada, no un permiso. Para una foto que la IA marcó como explícita, el borrado queda en manos de la administración (al borrar el reporte se borra la foto).
 - **Concurrencia de Cloud Run mayor que los hilos:** el servicio acepta hasta 80 peticiones por instancia pero gunicorn atiende 8 a la vez; el exceso espera en cola (bajo el tope de 120 s). No se cambió; ver Roadmap.
 - **Tracebacks**: algunos endpoints (`/guardar_resumen`, `generar_articulo`, `autopiloto_blog`) devuelven `str(exception)` al frontend en caso de error — expone información de implementación. Las rutas de la Red de Rescate devuelven siempre un mensaje genérico en español (`error_interno`) y dejan el detalle solo en el log.
 
@@ -1042,6 +1072,8 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 | **Cuenta de servicio dedicada** | `regina-valentina-sa`: la identidad con la que corre Cloud Run, con solo los permisos que necesita (§7.5) |
 | **Idempotencia (webhook)** | Procesar dos veces la misma notificación de pago deja el mismo resultado que procesarla una vez |
 | **Aligerar (foto)** | Reducir la foto en el navegador antes de subirla (lado mayor ≤ 1200 px, JPEG 0.86) |
+| **Foto fija / animada** | Una imagen de un solo cuadro (JPG, PNG, WEBP o GIF sin animación) es la única que la Red acepta: la IA solo mira el primer cuadro, así que una GIF/WEBP/APNG animada podría esconder cuadros sin revisar. El navegador convierte los GIF en foto fija; el servidor rechaza lo animado con 415 `foto_animada` |
+| **ClienteClaude** | Cliente HTTPS mínimo de la API de mensajes de Anthropic que usa el backend en lugar de su SDK (importarlo costaba ~37 s en un arranque en frío) |
 | **Precalentar** | `GET /precalentar`: despierta la instancia de Cloud Run mientras la persona escribe, para que su arranque en frío no ocurra al guardar |
 | **Moderación multimodal** | Una sola llamada a Gemini Flash que evalúa a la vez el texto y la foto de un reporte |
 | **Denuncia / Auto-cuarentena** | Un reporte de la comunidad sobre un reporte ajeno; al juntar 5 cuentas distintas, el reporte denunciado se oculta solo hasta que la administración lo revise |
@@ -1057,7 +1089,7 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 
 1. **Cargar la clave del webhook de Mercado Pago** (`MERCADOPAGO_WEBHOOK_SECRET`, §9.2) y, cuando todos los avisos lleguen firmados, activar `MERCADOPAGO_WEBHOOK_ESTRICTO=1`. Es el único paso que solo puede hacer el Director (la clave sale de su panel de Mercado Pago).
 2. **Ajustar la concurrencia de Cloud Run** (`--concurrency` de 80 a ~8–16) para que coincida con los 8 hilos de gunicorn y el autoscaler reparta la carga entre instancias; medir antes y después.
-3. **Rate limiting compartido**: el límite actual es por instancia y en memoria; para algo más firme, almacén compartido o Cloud Armor, y evaluar Firebase App Check.
+3. **Rate limiting compartido**: el límite actual es por instancia y en memoria; para algo más firme, almacén compartido o Cloud Armor, y evaluar Firebase App Check. En el mismo despliegue de reglas puede acotarse `limit` en la lectura pública de `red_rescate` (§12.2).
 4. **Retirar los roles de la cuenta anterior** (`robles-gateway-sa`) solo cuando el Director confirme que el servicio `robles-gateway` y cualquier otro ya no los necesitan; evaluar `check_revoked` en `verify_id_token` (ya tiene `firebaseauth.viewer`).
 5. **Administradores de la Red en un solo sitio**: hoy hay que mantener sincronizados `ADMIN_EMAILS`, `esAdmin()`, `DIRECTOR_EMAIL`, `RESCATE_ADMINS` e `is_admin` (§6.4); `RESCATE_ADMINS` sigue sin definirse en producción.
 6. **Despliegue de reglas e índices en el CI**: un job con alcance acotado (`--only firestore,storage`) para que `firestore.rules`, `firestore.indexes.json` y `storage.rules` no dependan de un paso manual (hay que darle a la cuenta de CI un rol de reglas de Firebase). Opcional: ejecutar `python tests/run_all.py --rapido` y la batería del backend en el CI antes de desplegar.
@@ -1084,9 +1116,11 @@ Cada toggle persiste su estado entre sesiones. Los modos son acumulables (ej. Dy
 9. **Secretos con BOM:** `GOOGLE_TTS_API_KEY` ya tiene una versión limpia (la 4; la 3, con BOM, está deshabilitada); si guardas un secreto desde Windows, revisa que no empiece con BOM (bytes EF BB BF) antes de confiar en él. La limpieza en el código se queda.
 10. **Antes de publicar un cambio:** corre `python tests/run_all.py` (y `--e2e` si tocaste `rescate.html`); después de que los dos workflows terminen en verde, `node tests/e2e/run_prod_ui.js` (con el servicio dormido: mide el arranque en frío) y luego `node tests/e2e/run_prod_smoke.js` (§7.6). Los reportes reales (p. ej. «Miaurranito») no se tocan ni en pruebas.
 11. **FinOps:** no quites el límite de frecuencia, los topes de tokens ni los tiempos de espera de las llamadas a IA (§4.5); toda llamada nueva a un modelo debe nacer con su `max_tokens` y su `timeout`. Sin bucles ni tareas en segundo plano. Vigila también la consola de Anthropic: su factura no pasa por Google Cloud.
-12. **Fotos de la Red:** conserva el aligerado en el navegador, `/precalentar` y la caché inmutable (§6.9); una foto que la IA no pudo revisar nunca se publica.
+12. **Fotos de la Red:** conserva el aligerado en el navegador, `/precalentar` y la caché inmutable (§6.9); una foto que la IA no pudo revisar nunca se publica, y una imagen **animada** (GIF, WEBP, APNG) nunca se acepta: Gemini solo mira su primer cuadro, así que el navegador convierte los GIF en foto fija y el servidor rechaza el resto (§6.3).
+13. **No reinstales el SDK `anthropic`:** `backend/requirements.txt` no lo lista a propósito. Importarlo cuesta ~37 s en un arranque en frío de Cloud Run (3 756 módulos) y es lo que hacía esperar casi un minuto a quien publicaba un reporte. Claude se llama con `ClienteClaude` (HTTPS directo, §6.9). Si algún día hace falta algo que ese cliente no cubre (streaming, herramientas), mide primero cuánto tarda en importarse en frío.
+14. **Python 3.11 de la imagen, no el 3.12 de tu equipo:** `backend/Dockerfile` usa `python:3.11-slim`. En 3.12 una f-string acepta barras invertidas y comillas repetidas dentro de las llaves; en 3.11 es un `SyntaxError` y el contenedor ni arranca. `python tests/run_all.py` incluye `tests/check_python_imagen.py` para detectarlo antes de desplegar: no lo saltes.
 
 ---
 
-*Documento actualizado por Claude Sonnet 5.5 — Diciembre 2026 (Mesa Redonda V2026 · tercera ronda: fotos, moderación visual, denuncias, FinOps y pruebas) — Academia Robles Bienestar*
+*Documento actualizado por Claude Sonnet 5.5 — Diciembre 2026 (Mesa Redonda V2026 · tercera ronda: fotos, moderación visual, denuncias, FinOps y pruebas · cuarta ronda, 2026-12-08: arranque en frío real, revisión independiente y fotos animadas) — Academia Robles Bienestar*
 *No editar manualmente. Para actualizar, pide a la IA que regenere desde el estado actual del código.*

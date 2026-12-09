@@ -2306,6 +2306,49 @@
             border: 1px solid rgba(255,255,255,0.045);
         }
 
+        /* Foto del reporte, para auditarla: difuminada hasta que la administración la toca (puede ser contenido explícito) */
+        .qc-photo { margin-bottom: 14px; }
+        .qc-photo-btn {
+            position: relative;
+            display: block;
+            width: 100%;
+            max-width: 260px;
+            padding: 0;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            background: #0b0816;
+            overflow: hidden;
+            cursor: pointer;
+            font: inherit;
+            color: inherit;
+        }
+        .qc-photo-btn:focus-visible { outline: 2px solid #82b1ff; outline-offset: 2px; }
+        .qc-photo-btn img {
+            display: block;
+            width: 100%;
+            max-height: 220px;
+            object-fit: cover;
+            filter: blur(22px) saturate(0.85);
+            transform: scale(1.1);                 /* oculta el borde claro que deja el difuminado */
+            transition: filter 0.2s, transform 0.2s;
+        }
+        .qc-photo-btn.revealed img { filter: none; transform: none; }
+        .qc-photo-hint {
+            position: absolute;
+            left: 0; right: 0; bottom: 0;
+            padding: 18px 10px 8px;
+            text-align: center;
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            color: #fff;
+            background: linear-gradient(0deg, rgba(0,0,0,0.78), transparent);
+            pointer-events: none;
+        }
+        .qc-photo-btn.revealed .qc-photo-hint { display: none; }
+        @media (prefers-reduced-motion: reduce) { .qc-photo-btn img { transition: none; } }
+
         .qc-ia-analysis {
             background: rgba(211,47,47,0.07);
             border: 1px solid rgba(211,47,47,0.2);
@@ -2979,7 +3022,7 @@
                         <strong>Haz clic para subir</strong> o arrastra aquí<br>
                         una foto clara de tu mascota
                     </div>
-                    <div class="upload-formats">JPG · PNG · WEBP · GIF · La foto se aligera sola antes de subir</div>
+                    <div class="upload-formats">JPG · PNG · WEBP · GIF (se guarda como foto fija) · La foto se aligera sola antes de subir</div>
                 </div>
                 <input type="file" id="foto-input" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handlePhotoSelect(this)" aria-label="Seleccionar foto">
 
@@ -4071,7 +4114,7 @@ async function signOutUser() {
    la foto actual del reporte hasta que se elige otra (o se quita).
 ───────────────────────────────────────────────────────────────── */
 const PHOTO_PICK_MAX_BYTES   = 30 * 1024 * 1024;   // lo máximo que se deja ELEGIR: se aligera aquí, antes de subir
-const PHOTO_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;    // tope del servidor (y de un GIF, que no se puede aligerar)
+const PHOTO_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;    // tope del servidor
 const PHOTO_MAX_SIDE         = 1200;               // lado mayor de la foto que se sube, en píxeles
 const PHOTO_JPEG_QUALITY     = 0.86;               // a este nivel la diferencia no se nota en la foto de una mascota
 const PHOTO_LIGHT_BYTES      = 350 * 1024;         // una foto de hasta 1200 px que ya pesa menos que esto se sube tal cual
@@ -4120,10 +4163,9 @@ function validateAndPreview(file) {
         return;
     }
     if (file.size === 0) { showToast('Ese archivo está vacío. Elige otra foto.', 'error'); input.value = ''; return; }
-    // Un GIF no se puede aligerar (se perdería la animación): sube como está y debe caber en el tope del servidor.
-    // Cualquier otra imagen se aligera antes de subir, así que se deja elegir una foto original grande.
-    if (type === 'image/gif' ? file.size > PHOTO_UPLOAD_MAX_BYTES : file.size > PHOTO_PICK_MAX_BYTES) {
-        showToast(type === 'image/gif' ? 'Un GIF no puede pesar más de 8 MB.' : 'La imagen no debe superar 30 MB.', 'error');
+    // Toda imagen se aligera antes de subir (un GIF se convierte en foto fija: ver optimizePhoto), así que se deja elegir una original grande
+    if (file.size > PHOTO_PICK_MAX_BYTES) {
+        showToast('La imagen no debe superar 30 MB.', 'error');
         input.value = '';
         return;
     }
@@ -4202,7 +4244,9 @@ async function optimizePhoto(file) {
         }
         return { file, nota: fmtSize(file.size) };
     };
-    if (type === 'image/gif') return asIs();
+    // Un GIF siempre se convierte en foto fija (JPEG con su primer cuadro): la revisión con IA solo mira el primer cuadro de una
+    // imagen animada, así que una animación podría esconder cuadros que nadie revisó (el servidor también rechaza lo animado).
+    const isGif = type === 'image/gif';
 
     let img;
     try { img = await loadImageElement(file); } catch { return asIs(); }
@@ -4212,7 +4256,7 @@ async function optimizePhoto(file) {
     const scale   = Math.min(1, PHOTO_MAX_SIDE / Math.max(width, height));
     const targetW = Math.max(1, Math.round(width * scale));
     const targetH = Math.max(1, Math.round(height * scale));
-    if (scale === 1 && file.size <= PHOTO_LIGHT_BYTES) return asIs();   // ya es ligera: no hay nada que ganar
+    if (!isGif && scale === 1 && file.size <= PHOTO_LIGHT_BYTES) return asIs();   // ya es ligera: no hay nada que ganar
 
     let blob = null;
     try {
@@ -4221,11 +4265,12 @@ async function optimizePhoto(file) {
         canvas.width = 0; canvas.height = 0;
     } catch { blob = null; }
     if (!blob || blob.type !== 'image/jpeg') return asIs();
-    if (scale === 1 && blob.size >= file.size && file.size <= PHOTO_UPLOAD_MAX_BYTES) return asIs();   // volver a codificarla solo la engordaría
+    if (!isGif && scale === 1 && blob.size >= file.size && file.size <= PHOTO_UPLOAD_MAX_BYTES) return asIs();   // volver a codificarla solo la engordaría
 
     const name = ((file.name || 'foto').replace(/\.[^.]+$/, '') || 'foto') + '.jpg';
     const out  = new File([blob], name, { type: 'image/jpeg', lastModified: file.lastModified || Date.now() });
-    return { file: out, nota: `Aligerada: ${fmtSize(file.size)} → ${fmtSize(out.size)} · ${targetW}×${targetH} px` };
+    const prefix = isGif ? 'Convertida en foto fija' : 'Aligerada';
+    return { file: out, nota: `${prefix}: ${fmtSize(file.size)} → ${fmtSize(out.size)} · ${targetW}×${targetH} px` };
 }
 
 /* Aligera la foto una sola vez (el resultado queda guardado) y la registra como lista para subir */
@@ -5206,15 +5251,20 @@ function openContactModal(docId, event) {
     // (textContent no lo necesita), para que "D'Artagnan" se lea tal cual.
     const nombre   = r.nombre_mascota || 'esta mascota';
     const contacto = r.contacto || '';
-    const isPhone  = /[\d\s\-\+\(\)]{7,}/.test(contacto);
     const isEmail  = contacto.includes('@');
+    // El teléfono es el PRIMER número del texto (dígitos con espacios, puntos, guiones o paréntesis, y un + opcional), sin contar
+    // lo que sea parte de un correo: «55 1234 5678 / 55 8765 4321» da el primero, no los 20 dígitos pegados, y
+    // «ana12345678@correo.com» no es un teléfono.
+    const phoneMatch = contacto.replace(/\S*@\S*/g, ' ').match(/\+?\d[\d\s().-]{5,}\d/);
+    const isPhone  = !!phoneMatch;
 
     const icon  = isPhone ? '📱' : isEmail ? '✉️' : '💬';
     const label = isPhone ? 'WhatsApp / Teléfono' : isEmail ? 'Correo electrónico' : 'Datos de contacto';
 
     // wa.me necesita el número con prefijo de país: a un número local de 10 dígitos se le antepone 52 (México)
-    const digits   = contacto.replace(/\D/g, '');
+    const digits   = phoneMatch ? phoneMatch[0].replace(/\D/g, '') : '';
     const waNumber = digits.length === 10 ? '52' + digits : digits;
+    const waValid  = waNumber.length >= 7 && waNumber.length <= 15;
 
     document.getElementById('modal-pet-name').textContent = nombre;
     document.getElementById('contact-modal-body').innerHTML = `
@@ -5229,7 +5279,7 @@ function openContactModal(docId, event) {
             </button>
         </div>
 
-        ${isPhone && waNumber.length >= 7 ? `
+        ${isPhone && waValid ? `
         <a href="https://wa.me/${waNumber}" target="_blank" rel="noopener noreferrer"
            class="modal-action-btn wa" aria-label="Abrir conversación en WhatsApp">
             <i class="fa-brands fa-whatsapp" aria-hidden="true"></i> Abrir en WhatsApp
@@ -5538,7 +5588,7 @@ function renderQuarantine() {
     const byOrigin = { ia: 0, denuncias: 0, autor_bloqueado: 0 };
     docs.forEach((r) => { byOrigin[quarantineOrigin(r)]++; });
     count.textContent = `⚠️ ${docs.length} reporte${docs.length !== 1 ? 's' : ''} en cuarentena esperando tu revisión.`
-        + (state.quarantineCapped ? ` Se muestran los ${ADMIN_QUARANTINE_LIMIT} más recientes: al resolverlos, vuelve a abrir el panel para ver el resto.` : '');
+        + (state.quarantineCapped ? ` Se muestran ${ADMIN_QUARANTINE_LIMIT} a la vez: al resolverlos, vuelve a abrir el panel para ver el resto.` : '');
     chips.innerHTML = Object.keys(QUARANTINE_ORIGINS)
         .filter((key) => byOrigin[key] > 0)
         .map((key) => `<span class="origin-chip ${QUARANTINE_ORIGINS[key].css}">${QUARANTINE_ORIGINS[key].chip}: ${byOrigin[key]}</span>`)
@@ -5592,6 +5642,18 @@ function buildQuarantineCard(r) {
 
     const canBlock = !!r.publicado_por_uid;
 
+    // La foto que la IA (o la comunidad) retuvo: la administración tiene que poder verla para decidir. Difuminada hasta tocarla.
+    const photoUrl  = typeof r.foto_url === 'string' && /^https:\/\//i.test(r.foto_url) ? r.foto_url : '';
+    const photoHtml = photoUrl ? `
+    <div class="qc-photo">
+        <button type="button" class="qc-photo-btn" aria-pressed="false" onclick="toggleQuarantinePhoto(this)"
+                aria-label="Mostrar u ocultar la foto del reporte de ${nombre} (puede ser contenido sensible)">
+            <img src="${escapeAttr(photoUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+                 onerror="this.closest('.qc-photo').hidden = true">
+            <span class="qc-photo-hint"><i class="fa-solid fa-eye" aria-hidden="true"></i> Toca para ver la foto</span>
+        </button>
+    </div>` : '';
+
     return `
 <div class="quarantine-card origen-${meta.css}" id="qcard-${docId}" role="listitem">
     <div class="qc-header">
@@ -5608,6 +5670,8 @@ function buildQuarantineCard(r) {
         <strong>Descripción:</strong> ${desc}<br>
         <strong>Contacto declarado:</strong> ${contacto}
     </div>
+
+    ${photoHtml}
 
     ${reviewed}
 
@@ -5645,6 +5709,12 @@ function buildQuarantineCard(r) {
         </button>
     </div>
 </div>`;
+}
+
+/* Revela o vuelve a difuminar la foto de una tarjeta de cuarentena */
+function toggleQuarantinePhoto(btn) {
+    const shown = btn.classList.toggle('revealed');
+    btn.setAttribute('aria-pressed', shown ? 'true' : 'false');
 }
 
 /* Habilita o deshabilita los tres botones de una tarjeta mientras el servidor trabaja en ella */

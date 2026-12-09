@@ -247,6 +247,25 @@ const shot = (n) => path.join(OUT, `shot_${n}.png`);
         await sleep(300);
         t.check('contacto por correo → enlace mailto:', (await page.evaluate(() => (document.querySelector('#contact-modal-body a.email') || {}).href || null)) === 'mailto:alguien@example.com');
         await page.evaluate(() => closeContactModal());
+        // Revisión independiente: dos teléfonos en el contacto se pegaban en un solo número falso (20 dígitos) y un correo con dígitos
+        // se tomaba por teléfono. El teléfono es el PRIMER número del texto y lo que sea parte de un correo no cuenta.
+        const wa = await page.evaluate(() => {
+            const casos = { dos: '55 1234 5678 / 55 8765 4321', mas: '+52 (55) 1234-5678', correo: 'ana12345678@example.com', mixto: 'Tel 5598765432 o ana@example.com', texto: 'Escríbeme por Instagram' };
+            const salida = {};
+            for (const [k, contacto] of Object.entries(casos)) {
+                state.reports.push({ _docId: 'zz_wa_' + k, nombre_mascota: 'Prueba ' + k, contacto, especie: 'perro', estado: 'perdido', zona: 'Coyoacán' });
+                openContactModal('zz_wa_' + k);
+                salida[k] = { wa: (document.querySelector('#contact-modal-body a.wa') || {}).href || null, mail: !!document.querySelector('#contact-modal-body a.email'), etiqueta: document.querySelector('#contact-modal-body .ci-label').textContent.trim() };
+                closeContactModal();
+            }
+            state.reports = state.reports.filter(r => !String(r._docId).startsWith('zz_wa_'));
+            return salida;
+        });
+        t.check('dos teléfonos en el contacto → WhatsApp con el PRIMERO (52 + 10 dígitos), no los 20 dígitos pegados', wa.dos.wa === 'https://wa.me/525512345678', JSON.stringify(wa.dos));
+        t.check('teléfono con +52, paréntesis y guion → https://wa.me/525512345678', wa.mas.wa === 'https://wa.me/525512345678', JSON.stringify(wa.mas));
+        t.check('un correo con dígitos NO es un teléfono: sin WhatsApp, con "Enviar correo"', wa.correo.wa === null && wa.correo.mail === true && wa.correo.etiqueta === 'Correo electrónico', JSON.stringify(wa.correo));
+        t.check('teléfono y correo en el mismo contacto → los dos botones, con el número del texto', wa.mixto.wa === 'https://wa.me/525598765432' && wa.mixto.mail === true, JSON.stringify(wa.mixto));
+        t.check('un contacto sin número ni correo (una red social) → ni WhatsApp ni correo, solo el texto', wa.texto.wa === null && wa.texto.mail === false && wa.texto.etiqueta === 'Datos de contacto', JSON.stringify(wa.texto));
 
         // ────────────────────────────────────────────────────────────
         t.section('S3 · Visitante intenta publicar: la cuenta se pide solo ahora');
@@ -921,15 +940,16 @@ const shot = (n) => path.join(OUT, `shot_${n}.png`);
             t.check('un PNG con fondo transparente se pinta sobre blanco (no queda negro) y conserva el dibujo', px.tipo === 'image/jpeg' && px.esquina.slice(0, 3).every(v => v >= 245) && px.centro[0] > 150 && px.centro[1] < 90, JSON.stringify(px));
             await pg.evaluate(() => clearPhoto());
 
-            // Una foto que ya es ligera se sube tal cual; un GIF jamás se toca (perdería la animación)
+            // Una foto que ya es ligera se sube tal cual; un GIF SIEMPRE se convierte en foto fija (la IA solo mira el primer cuadro de una animación)
             await uploadTo(pg, F('foto1.jpg')); await sleep(500);
             const ligera = await pg.evaluate(() => ({ size: state.selectedPhoto.size, nota: document.getElementById('preview-fsize').textContent.trim() }));
             t.check('una foto que ya es ligera (y chica) se sube tal cual: sin "Aligerada" y con su peso original', ligera.size === fs.statSync(F('foto1.jpg')).size && !/Aligerada/.test(ligera.nota), JSON.stringify(ligera));
             await pg.evaluate(() => clearPhoto());
-            fs.writeFileSync(path.join(FIX, 'animado.gif'), Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
-            await uploadTo(pg, F('animado.gif')); await sleep(500);
-            const gif = await pg.evaluate(() => ({ size: state.selectedPhoto.size, type: state.selectedPhoto.type, name: state.selectedPhoto.name }));
-            t.check('un GIF no se toca (se conserva tal cual, con su animación)', gif.type === 'image/gif' && gif.size === fs.statSync(F('animado.gif')).size && gif.name === 'animado.gif', JSON.stringify(gif));
+            // animado.gif (lib.js) es un GIF de DOS cuadros (negro y luego blanco), 1×1 px
+            await uploadTo(pg, F('animado.gif'));
+            await pg.waitForFunction(() => /Convertida en foto fija/.test(document.getElementById('preview-fsize').textContent), { timeout: 15000 }).catch(() => {});
+            const gif = await pg.evaluate(() => ({ size: state.selectedPhoto.size, type: state.selectedPhoto.type, name: state.selectedPhoto.name, nota: document.getElementById('preview-fsize').textContent.trim() }));
+            t.check('un GIF animado se convierte en foto fija: JPEG, se llama animado.jpg y la vista previa dice "Convertida en foto fija"', gif.type === 'image/jpeg' && gif.name === 'animado.jpg' && /^Convertida en foto fija: /.test(gif.nota), JSON.stringify(gif));
             await pg.evaluate(() => clearPhoto());
             t.check('sin errores en consola ni avisos nativos durante el aligerado', pg._errs.filter(e => !/Failed to load resource/.test(e)).length === 0 && pg._dialogs.length === 0, pg._errs.join(' | '));
             await pg.screenshot({ path: shot('foto_aligerada_desktop') });
@@ -1159,6 +1179,23 @@ const shot = (n) => path.join(OUT, `shot_${n}.png`);
             t.check('reporte retenido por la IA con foto no apta: insignia 🤖, "Análisis IA" y la explicación de la IA visible', !!cMala && cMala.css === 'origen-ia' && /IA/.test(cMala.badge) && cMala.label === 'Análisis IA' && /la foto muestra contenido explícito/.test(cMala.text), JSON.stringify(cMala));
             t.check('reporte con IA caída: la explicación dice que no se pudo revisar la foto', !!cCaida && cCaida.css === 'origen-ia' && /No se pudo revisar la foto automáticamente/.test(cCaida.text), JSON.stringify(cCaida));
             t.check('cada tarjeta ofrece "Aprobar", "Bloquear Autor" y "Eliminar Definitivamente" (en ese orden)', cards.length > 0 && cards.filter(c => c.buttons.join('|') === 'Aprobar|Bloquear Autor|Eliminar Definitivamente').length === cards.length, JSON.stringify(cards.map(c => c.buttons)));
+            // La administración tiene que poder VER la foto que retuvo la IA: miniatura difuminada y un toque la revela
+            const foto = await ap.evaluate(async (id) => {
+                const c = document.getElementById('qcard-' + id), btn = c && c.querySelector('.qc-photo-btn'), img = btn && btn.querySelector('img');
+                if (!btn || !img) return { hay: false, sinFoto: c ? c.querySelectorAll('.qc-photo').length : -1 };
+                if (!img.complete) await new Promise((ok) => { img.addEventListener('load', ok, { once: true }); img.addEventListener('error', ok, { once: true }); setTimeout(ok, 15000); });
+                const antes = { blur: getComputedStyle(img).filter, pulsado: btn.getAttribute('aria-pressed'), ancho: img.naturalWidth, oculta: btn.closest('.qc-photo').hidden };
+                btn.click();
+                const despues = { blur: getComputedStyle(img).filter, pulsado: btn.getAttribute('aria-pressed'), revelada: btn.classList.contains('revealed') };
+                btn.click();
+                const otraVez = { blur: getComputedStyle(img).filter, pulsado: btn.getAttribute('aria-pressed') };
+                return { hay: true, src: img.getAttribute('src'), etiqueta: btn.getAttribute('aria-label'), antes, despues, otraVez };
+            }, cMala.id);
+            const sinFotoCards = await ap.evaluate(() => [...document.querySelectorAll('#admin-quarantine-list .quarantine-card')].filter(c => !c.querySelector('.qc-photo-btn')).length);
+            t.check('el reporte con foto retenida muestra la miniatura DIFUMINADA (blur), cargada, con botón accesible; un toque la revela y otro la vuelve a difuminar',
+                foto.hay && /^https:\/\/firebasestorage\.googleapis\.com\//.test(foto.src) && /Mostrar u ocultar la foto/.test(foto.etiqueta) && /blur/.test(foto.antes.blur) && foto.antes.pulsado === 'false' && foto.antes.ancho > 0 && foto.antes.oculta === false
+                && foto.despues.revelada === true && foto.despues.pulsado === 'true' && foto.despues.blur === 'none' && /blur/.test(foto.otraVez.blur) && foto.otraVez.pulsado === 'false', JSON.stringify(foto));
+            t.check('las tarjetas de reportes SIN foto no llevan miniatura (ni hueco)', sinFotoCards > 0, String(sinFotoCards));
             await ap.screenshot({ path: shot('panel_auditoria_desktop') });
 
             // Aprobar el reporte de las denuncias: vuelve al feed y las denuncias de antes ya no lo ocultan otra vez
@@ -1307,36 +1344,44 @@ const shot = (n) => path.join(OUT, `shot_${n}.png`);
         t.check('el guion de pruebas terminó sin excepciones', false, String(e && e.stack || e).slice(0, 900));
     } finally {
         // ───────────────── Limpieza garantizada y verificación de que lo REAL no se tocó ─────────────────
+        // Un fallo al limpiar o al verificar NO puede quedarse en un aviso suelto: es una FALLA de la prueba (así «N/N correctas» nunca
+        // significa «la limpieza ni siquiera corrió»; el 2026-12-08 un token caducado dejó 24 reportes de prueba en el feed público y el
+        // resumen decía 290/290). Cada paso va por separado para que uno que falle no impida los demás, y lo PÚBLICO se borra primero.
+        const fallosLimpieza = [];
+        const paso = async (nombre, fn) => {
+            try { await fn(); } catch (e) { fallosLimpieza.push(`${nombre}: ${e && e.message || e}`); console.log(`limpieza (${nombre}):`, e && e.message || e); }
+        };
         const uids = Object.values(users).map(u => u.uid);
-        try {
-            const todos = await lib.listReportsFull(token);
-            for (const d of todos) {
-                if (String(d.__id).startsWith('zz_test_') || uids.includes(d.publicado_por_uid)) {
+        await paso('reportes de prueba', async () => {
+            for (const d of await lib.listReportsFull(token)) {
+                if (!(String(d.__id).startsWith('zz_test_') || uids.includes(d.publicado_por_uid))) continue;
+                await paso(`borrar el reporte ${d.__id}`, () => lib.deleteReport(token, d.__id));                       // 1.º: sale del feed público
+                await paso(`borrar las fotos del reporte ${d.__id}`, async () => {
                     for (const o of await lib.listObjects(token, `red_rescate/${d.__id}-`)) await lib.deleteObject(token, o);
                     if (d.foto_url) { const o = lib.objectOfUrl(d.foto_url); if (o) await lib.deleteObject(token, o); }
-                    await lib.deleteReport(token, d.__id);
-                }
+                });
             }
-            for (const o of await lib.listObjects(token, 'red_rescate/zz_test_')) await lib.deleteObject(token, o);
-        } catch (e) { console.log('limpieza de reportes:', e.message); }
-        try {
+        });
+        await paso('fotos con prefijo de prueba', async () => { for (const o of await lib.listObjects(token, 'red_rescate/zz_test_')) await lib.deleteObject(token, o); });
+        await paso('colecciones aisladas del backend de prueba', async () => {
             const log = backend && fs.existsSync(backend.logPath) ? fs.readFileSync(backend.logPath, 'utf8') : '';
             const m = /zz_test_([0-9a-f]{6})_\*/.exec(log);
             if (m) { let n = 0; for (const c of ['usuarios', 'cupones', 'blog', 'buzon', 'pagos', 'denuncias', 'bloqueados']) n += await lib.wipeTestCollection(token, `zz_test_${m[1]}_${c}`); console.log(`\nLimpieza: ${n} documentos de las colecciones aisladas del backend de prueba`); }
-        } catch (e) { console.log('limpieza de colecciones aisladas:', e.message); }
+        });
         lib.stopBackend(backend);
-        for (const u of Object.values(users)) { try { await lib.deleteThrowawayUser(u); } catch (e) { console.log('limpieza usuario:', e.message); } }
-        try {
+        for (const [nombre, u] of Object.entries(users)) await paso(`borrar la cuenta desechable ${nombre}`, () => lib.deleteThrowawayUser(u));
+        await paso('verificación de la limpieza', async () => {
             const after = await lib.listReportsFull(token);
             const restantes = after.filter(d => String(d.__id).startsWith('zz_test_') || Object.values(users).some(u => u.uid === d.publicado_por_uid));
             const realAfter = Object.fromEntries(after.filter(d => !String(d.__id).startsWith('zz_test_') && !Object.values(users).some(u => u.uid === d.publicado_por_uid)).map(d => [d.__id, d.__updateTime]));
             const iguales = JSON.stringify(Object.entries(realBefore).sort()) === JSON.stringify(Object.entries(realAfter).sort());
             const huerfanas = (await lib.listObjects(token, 'red_rescate/')).filter(n => /^red_rescate\/(zz_test_|r[0-9a-f]{24}-)/.test(n) && !realBefore[n.split('/')[1].split('-')[0]]);
-            t.check(`limpieza: 0 documentos de prueba restantes en red_rescate (quedan ${restantes.length})`, restantes.length === 0);
+            t.check(`limpieza: 0 documentos de prueba restantes en red_rescate (quedan ${restantes.length})`, restantes.length === 0, restantes.map(d => d.__id).join(','));
             t.check('limpieza: 0 fotos de prueba restantes en Storage', huerfanas.length === 0, huerfanas.join(','));
             t.check(`los ${Object.keys(realBefore).length} reportes REALES siguen exactamente iguales (mismo updateTime, incluido Miaurranito)`, iguales, JSON.stringify({ antes: realBefore, despues: realAfter }));
             console.log(`Total de documentos en red_rescate tras la limpieza = ${after.length}`);
-        } catch (e) { console.log('verificación de limpieza:', e.message); }
+        });
+        t.check('limpieza: todos los pasos de borrado y de verificación terminaron sin errores', fallosLimpieza.length === 0, fallosLimpieza.join(' | '));
         await browser.close();
         server.close();
     }

@@ -43,4 +43,5 @@ google-cloud-storage==3.4.1
 google-genai==1.75.0
 CacheControl==0.15.0
 PyJWT==2.15.1
-anthropic>=0.40.0
+# El SDK `anthropic` NO se instala a propósito: cargarlo tardaba ~37 s en un arranque en frío de Cloud Run (3,700 módulos).
+# app.py habla con la API de Claude por HTTPS con `requests` (ver ClienteClaude); no vuelvas a agregarlo sin medir el arranque.
